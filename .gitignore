@@ -1,4 +1,3 @@
-# 本地测试数据（不入库）
 server/eaeasy.db
 server/eaeasy.db-wal
 server/eaeasy.db-shm

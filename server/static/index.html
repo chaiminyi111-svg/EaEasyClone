@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>EaEasy 授权管理后台</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0f1218;--card:#171c26;--line:#252d3c;--txt:#e6e9ef;--dim:#8a94a6;
+      --acc:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+a{color:var(--acc)}
+.hidden{display:none!important}
+/* login */
+#login{display:flex;align-items:center;justify-content:center;height:100vh}
+#login .box{width:320px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px}
+#login h1{font-size:18px;margin:0 0 18px}
+input,select,button{font:inherit;outline:none}
+input,select{width:100%;padding:9px 11px;background:#0d1117;border:1px solid var(--line);
+  border-radius:8px;color:var(--txt);margin-bottom:10px}
+button{padding:9px 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+button.ghost{background:#232b39}
+button.sm{padding:4px 9px;font-size:12px;border-radius:6px}
+button.danger{background:var(--err)}
+button.warn{background:var(--warn)}
+/* app */
+header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line);
+  background:var(--card);position:sticky;top:0;z-index:10}
+header h1{font-size:16px;margin:0}
+header .sp{flex:1}
+main{padding:22px;max-width:1400px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card .v{font-size:22px;font-weight:600}
+.card .l{color:var(--dim);font-size:12px;margin-top:2px}
+.bar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.bar input,.bar select{width:auto;margin:0;min-width:180px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
+th{color:var(--dim);font-weight:500;background:#131822;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600}
+.t-active{background:rgba(34,197,94,.15);color:var(--ok)}
+.t-unused{background:rgba(59,130,246,.15);color:var(--acc)}
+.t-expired{background:rgba(245,158,11,.15);color:var(--warn)}
+.t-revoked{background:rgba(239,68,68,.15);color:var(--err)}
+.key{font-family:ui-monospace,Consolas,monospace;font-size:12px;letter-spacing:.3px}
+.muted{color:var(--dim);font-size:12px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin:16px 0}
+/* modal */
+#mask{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50}
+#mask .box{width:420px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
+#mask h2{margin:0 0 16px;font-size:16px}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+label{display:block;color:var(--dim);font-size:12px;margin-bottom:4px}
+.out{background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:10px;
+  font-family:ui-monospace,Consolas,monospace;font-size:12px;max-height:200px;overflow:auto;white-space:pre-wrap}
+.toast{position:fixed;right:20px;bottom:20px;background:#1e293b;border:1px solid var(--line);
+  padding:10px 16px;border-radius:8px;z-index:99}
+</style>
+</head>
+<body>
+
+<!-- ============ 登录 ============ -->
+<div id="login">
+  <div class="box">
+    <h1>🔐 EaEasy 授权管理后台</h1>
+    <input id="u" placeholder="管理员账号" autocomplete="username">
+    <input id="p" type="password" placeholder="密码" autocomplete="current-password">
+    <button style="width:100%" onclick="doLogin()">登 录</button>
+    <div id="lerr" class="muted" style="color:var(--err);margin-top:10px"></div>
+  </div>
+</div>
+
+<!-- ============ 主界面 ============ -->
+<div id="app" class="hidden">
+  <header>
+    <h1>EaEasy 授权管理</h1>
+    <div class="sp"></div>
+    <span class="muted" id="who"></span>
+    <button class="ghost sm" onclick="chpw()">改密码</button>
+    <button class="ghost sm" onclick="logout()">退出</button>
+  </header>
+  <main>
+    <div class="cards" id="cards"></div>
+
+    <div class="bar">
+      <input id="q" placeholder="搜索卡密 / 备注 / 套餐" onkeydown="if(event.key==='Enter')load(1)">
+      <select id="st" onchange="load(1)">
+        <option value="">全部状态</option>
+        <option value="active">正常</option>
+        <option value="unused">未激活</option>
+        <option value="expired">已过期</option>
+        <option value="revoked">已撤销</option>
+      </select>
+      <button class="ghost" onclick="load(1)">查询</button>
+      <div style="flex:1"></div>
+      <button onclick="openGen()">＋ 生成卡密</button>
+    </div>
+
+    <table>
+      <thead><tr>
+        <th>ID</th><th>卡密</th><th>套餐</th><th>时长</th><th>状态</th>
+        <th>到期时间</th><th>绑定账号</th><th>备注</th><th>操作</th>
+      </tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    <div class="pager">
+      <button class="ghost sm" onclick="load(page-1)">上一页</button>
+      <span class="muted" id="pg"></span>
+      <button class="ghost sm" onclick="load(page+1)">下一页</button>
+    </div>
+
+    <h3 style="font-size:14px;color:var(--dim);margin-top:28px">订单（自动发卡）</h3>
+    <div class="bar">
+      <input id="oq" placeholder="订单号 / 联系方式 / 卡密" onkeydown="if(event.key==='Enter')loadOrders(1)">
+      <select id="ost" onchange="loadOrders(1)">
+        <option value="">全部</option>
+        <option value="pending">待支付</option>
+        <option value="paid">已支付</option>
+        <option value="delivered">已发卡</option>
+      </select>
+      <button class="ghost" onclick="loadOrders(1)">查询</button>
+    </div>
+    <table>
+      <thead><tr><th>订单号</th><th>套餐</th><th>金额</th><th>状态</th><th>联系方式</th>
+        <th>卡密</th><th>创建 / 支付时间</th><th>操作</th></tr></thead>
+      <tbody id="otb"></tbody>
+    </table>
+
+    <div id="usersec" class="hidden">
+      <h3 style="font-size:14px;color:var(--dim);margin-top:28px">管理员</h3>
+      <div class="bar"><button onclick="ucreate()">＋ 新建管理员</button></div>
+      <table>
+        <thead><tr><th>用户名</th><th>角色</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
+        <tbody id="utb"></tbody>
+      </table>
+    </div>
+
+    <h3 style="font-size:14px;color:var(--dim);margin-top:28px">最近事件</h3>
+    <div id="evs" class="out"></div>
+  </main>
+</div>
+
+<!-- ============ 生成卡密弹窗 ============ -->
+<div id="mask" class="hidden">
+  <div class="box">
+    <h2>生成卡密</h2>
+    <div class="row">
+      <div><label>套餐</label><select id="g_plan">
+        <option>体验卡</option><option>月卡</option><option>季卡</option><option>年卡</option><option>永久卡</option>
+      </select></div>
+      <div><label>天数（0=永久）</label><input id="g_days" type="number" value="30"></div>
+    </div>
+    <div class="row">
+      <div><label>数量</label><input id="g_count" type="number" value="1" min="1" max="500"></div>
+      <div><label>可绑定账号数</label><input id="g_max" type="number" value="1" min="1"></div>
+    </div>
+    <label>备注</label><input id="g_note" placeholder="例如：淘宝订单 2026-xxx">
+    <div class="row" style="margin-top:6px">
+      <button onclick="doGen()">生成</button>
+      <button class="ghost" onclick="closeGen()">取消</button>
+    </div>
+    <div id="g_out" class="out hidden" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<script>
+let page = 1, total = 0, size = 50;
+
+function api(path, opt){
+  opt = opt || {};
+  opt.credentials = 'same-origin';
+  opt.headers = Object.assign({'Content-Type':'application/json','X-CSRF':'1'}, opt.headers||{});
+  return fetch(path, opt).then(r=>r.json()).then(j=>{
+    if(j.code==='UNAUTHORIZED'){ showLogin(); throw new Error('未登录'); }
+    return j;
+  });
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(m){ const d=document.createElement('div'); d.className='toast'; d.textContent=m;
+  document.body.appendChild(d); setTimeout(()=>d.remove(),2200); }
+function fmt(ts){ if(ts===null||ts===undefined) return '—';
+  if(ts===0) return '永久'; const d=new Date(ts*1000);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '
+    +String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+const TAGC={active:'t-active',unused:'t-unused',expired:'t-expired',revoked:'t-revoked'};
+const NAMEC={active:'正常',unused:'未激活',expired:'已过期',revoked:'已撤销'};
+
+function doLogin(){
+  fetch('/api/admin/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username:u.value,password:p.value})})
+   .then(r=>r.json()).then(j=>{
+     if(!j.ok){ lerr.textContent = j.message||'登录失败'; return; }
+     localStorage.setItem('eae_user', j.username);
+     enter();
+   });
+}
+function showLogin(){ app.classList.add('hidden'); login.classList.remove('hidden'); }
+function logout(){
+  fetch('/api/admin/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF':'1'},body:'{}'}).catch(()=>{});
+  showLogin();
+}
+function chpw(){
+  const o = prompt('原密码'); if(o===null) return;
+  const n = prompt('新密码（至少 8 位）'); if(!n) return;
+  api('/api/admin/changepw',{method:'POST',body:JSON.stringify({old:o,new:n})}).then(j=>{
+    if(j.ok){ toast('密码已改，旧会话已失效'); }
+    else toast(j.message||'修改失败');
+  });
+}
+function enter(){ login.classList.add('hidden'); app.classList.remove('hidden');
+  who.textContent = localStorage.getItem('eae_user')||'admin'; load(1); loadStats(); loadEvents(); loadOrders(1); loadMe(); }
+
+function loadMe(){
+  api('/api/admin/me').then(j=>{
+    if(!j.ok) return;
+    const R={owner:'超级管理员',admin:'管理员',viewer:'只读'};
+    who.textContent = j.username + ' · ' + (R[j.role]||j.role);
+    if(j.role==='owner'){ usersec.classList.remove('hidden'); loadUsers(); }
+  });
+}
+function loadUsers(){
+  api('/api/admin/users').then(j=>{
+    if(!j.ok) return;
+    const R={owner:'超级管理员',admin:'管理员',viewer:'只读'};
+    utb.innerHTML = j.data.map(u=>`<tr>
+      <td>${esc(u.username)}</td>
+      <td>${R[u.role]||esc(u.role)}</td>
+      <td>${u.active?'<span class="tag t-active">正常</span>':'<span class="tag t-revoked">停用</span>'}</td>
+      <td class="muted">${fmt(u.created_at)}</td>
+      <td style="white-space:nowrap">
+        <select onchange="urole('${esc(u.username)}',this.value)" style="width:auto;margin:0;padding:3px 6px">
+          <option value="owner" ${u.role==='owner'?'selected':''}>owner</option>
+          <option value="admin" ${u.role==='admin'?'selected':''}>admin</option>
+          <option value="viewer" ${u.role==='viewer'?'selected':''}>viewer</option>
+        </select>
+        <button class="sm ghost" onclick="upw('${esc(u.username)}')">重置密码</button>
+        <button class="sm ghost" onclick="uact('${esc(u.username)}','active',${u.active?0:1})">${u.active?'停用':'启用'}</button>
+        <button class="sm warn" onclick="uact('${esc(u.username)}','del')">删</button>
+      </td></tr>`).join('');
+  });
+}
+function ucreate(){
+  const n = prompt('用户名（字母数字 _ . -）'); if(!n) return;
+  const p = prompt('初始密码（至少 8 位）'); if(!p) return;
+  const r = prompt('角色：owner / admin / viewer', 'admin'); if(!r) return;
+  api('/api/admin/users',{method:'POST',body:JSON.stringify({username:n,password:p,role:r})})
+   .then(j=>{ if(j.ok){ toast('已创建 '+n); loadUsers(); } else toast(j.message||'失败'); });
+}
+function urole(name, role){
+  api('/api/admin/users/'+encodeURIComponent(name)+'/role',{method:'POST',body:JSON.stringify({role:role})})
+   .then(j=>{ if(j.ok) toast(name+' → '+role); else toast(j.message||'失败'); loadUsers(); });
+}
+function uact(name, act, active){
+  if(act==='del' && !confirm('删除管理员 '+name+'？')) return;
+  api('/api/admin/users/'+encodeURIComponent(name)+'/'+act,{method:'POST',body:JSON.stringify({active:active})})
+   .then(j=>{ if(j.ok){ toast('已'+({active:'修改',del:'删除'}[act]||act)); loadUsers(); } else toast(j.message||'失败'); });
+}
+function upw(name){
+  const p = prompt('新密码（至少 8 位）'); if(!p) return;
+  api('/api/admin/users/'+encodeURIComponent(name)+'/resetpw',{method:'POST',body:JSON.stringify({password:p})})
+   .then(j=>{ if(j.ok) toast('已重置'); else toast(j.message||'失败'); });
+}
+
+function loadStats(){
+  api('/api/admin/stats').then(j=>{
+    if(!j.ok) return; const d=j.data;
+    const arr=[['总卡密',d.total],['正常',d.active],['未激活',d.unused],['已过期',d.expired],
+               ['已撤销',d.revoked],['绑定账号',d.bindings],['今日激活',d.today_activate],['在线(10m)',d.online_10m]];
+    cards.innerHTML = arr.map(([l,v])=>`<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  });
+  api('/api/admin/orderstats').then(j=>{
+    if(!j.ok) return; const d=j.data;
+    const arr=[['总营收 ¥',d.revenue],['今日营收 ¥',d.revenue_today],['订单数',d.orders],
+               ['已成交',d.orders_paid],['待支付',d.orders_pending]];
+    cards.innerHTML += arr.map(([l,v])=>`<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  });
+}
+function loadOrders(p){
+  api('/api/admin/orders?q='+encodeURIComponent(oq.value)+'&status='+ost.value+'&page='+p+'&size=50')
+   .then(j=>{
+     if(!j.ok) return;
+     const C={pending:'t-expired',paid:'t-unused',delivered:'t-active'};
+     const N={pending:'待支付',paid:'已支付',delivered:'已发卡'};
+     otb.innerHTML = j.data.items.map(o=>`<tr>
+       <td class="key">${esc(o.out_trade_no)}</td>
+       <td>${esc(o.plan)} ${o.days===0?'永久':o.days+'天'}</td>
+       <td>¥${o.amount}</td>
+       <td><span class="tag ${C[o.status]||''}">${N[o.status]||o.status}</span></td>
+       <td>${esc(o.contact||'')}</td>
+       <td class="key">${esc(o.license_key)||'<span class="muted">—</span>'}</td>
+       <td class="muted">${fmt(o.created_at)}<br>${o.paid_at?fmt(o.paid_at):''}</td>
+       <td>${o.license_key?'':`<button class="sm" onclick="odeliver('${o.out_trade_no}')">手动发卡</button>`}</td>
+     </tr>`).join('') || '<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">暂无订单</td></tr>';
+   });
+}
+function odeliver(no){
+  if(!confirm('给订单 '+no+' 手动发卡？')) return;
+  api('/api/admin/orders/'+no+'/deliver',{method:'POST',body:'{}'}).then(j=>{
+    if(j.ok){ toast('已发卡 '+j.order.license_key); loadOrders(1); loadStats(); }
+    else toast(j.message||'失败');
+  });
+}
+function load(p){
+  if(p<1) return; page=p;
+  api('/api/admin/licenses?q='+encodeURIComponent(q.value)+'&status='+st.value+'&page='+page+'&size='+size)
+   .then(j=>{
+     if(!j.ok) return; const d=j.data; total=d.total;
+     tb.innerHTML = d.items.map(it=>`<tr>
+       <td>${it.id}</td>
+       <td class="key">${esc(it.key)}</td>
+       <td>${esc(it.plan)}</td>
+       <td>${it.days===0?'永久':it.days+' 天'}</td>
+       <td><span class="tag ${TAGC[it.state]}">${NAMEC[it.state]}</span></td>
+       <td>${fmt(it.expires_at)}</td>
+       <td>${it.accounts.length?esc(it.accounts.join(', ')):'<span class="muted">—</span>'}</td>
+       <td class="muted">${esc((it.note||'').slice(0,40))}</td>
+       <td style="white-space:nowrap">
+         ${it.status==='active'
+            ? `<button class="sm danger" onclick="act(${it.id},'revoke')">撤销</button>`
+            : `<button class="sm" onclick="act(${it.id},'restore')">恢复</button>`}
+         <button class="sm ghost" onclick="ext(${it.id})">+天数</button>
+         <button class="sm ghost" onclick="act(${it.id},'unbind')">解绑</button>
+         <button class="sm warn" onclick="del(${it.id})">删</button>
+       </td></tr>`).join('') || '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">暂无数据</td></tr>';
+     pg.textContent = `第 ${page} / ${Math.max(1,Math.ceil(total/size))} 页 · 共 ${total} 条`;
+   });
+}
+function act(id,a){
+  if(a==='revoke' && !confirm('确定撤销该卡密？')) return;
+  if(a==='unbind' && !confirm('确定解绑该卡密的所有账号？')) return;
+  api('/api/admin/licenses/'+id+'/'+a,{method:'POST',body:'{}'}).then(j=>{ if(j.ok){ toast('已'+({revoke:'撤销',restore:'恢复',unbind:'解绑'}[a])); load(page); loadStats(); } else toast(j.message||'失败'); });
+}
+function ext(id){
+  const d = prompt('延长多少天？', '30'); if(!d) return;
+  api('/api/admin/licenses/'+id+'/extend',{method:'POST',body:JSON.stringify({days:parseInt(d)})})
+   .then(j=>{ if(j.ok){ toast('已延长 '+d+' 天'); load(page); } else toast(j.message||'失败'); });
+}
+function del(id){
+  if(!confirm('删除后不可恢复，确定？')) return;
+  api('/api/admin/licenses/'+id,{method:'DELETE'}).then(j=>{ if(j.ok){ toast('已删除'); load(page); loadStats(); } });
+}
+function loadEvents(){
+  api('/api/admin/events?limit=30').then(j=>{
+    if(!j.ok) return;
+    evs.textContent = j.data.map(e=>`${new Date(e.ts*1000).toLocaleString()}  ${e.kind}  #${e.license_id||''}  ${e.account||''}  ${e.message||''}`).join('\n') || '暂无事件';
+  });
+}
+/* 弹窗 */
+function openGen(){ mask.classList.remove('hidden'); g_out.classList.add('hidden'); }
+function closeGen(){ mask.classList.add('hidden'); }
+function doGen(){
+  const body={plan:g_plan.value,days:parseInt(g_days.value),count:parseInt(g_count.value),
+              max_accounts:parseInt(g_max.value),note:g_note.value};
+  api('/api/admin/licenses',{method:'POST',body:JSON.stringify(body)}).then(j=>{
+    if(!j.ok){ toast(j.message||'失败'); return; }
+    g_out.classList.remove('hidden');
+    g_out.textContent = j.keys.join('\n');
+    toast('已生成 '+j.keys.length+' 张');
+    load(1); loadStats(); loadEvents();
+  });
+}
+/* 启动：先探一下 cookie 会话是否还在 */
+api('/api/admin/stats').then(j=>{ if(j.ok) enter(); else showLogin(); }).catch(()=>showLogin());
+</script>
+</body>
+</html>

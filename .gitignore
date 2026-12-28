@@ -1,0 +1,11 @@
+# 本地测试数据（不入库）
+server/eaeasy.db
+server/eaeasy.db-wal
+server/eaeasy.db-shm
+server/out.log
+server/err.log
+server/secret.key
+server/__pycache__/
+docs/__pycache__/
+*.pyc
+*.log

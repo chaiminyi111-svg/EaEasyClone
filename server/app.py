@@ -311,6 +311,10 @@ class H(BaseHTTPRequestHandler):
                     return
                 info = db.get_admin(u) or {}
                 return self.j({"ok": True, "username": u, "role": info.get("role", "viewer")})
+            if p == "/api/admin/products":
+                if not self.require_admin():
+                    return
+                return self.j({"ok": True, "data": db.list_products(active_only=False)})
             if p == "/api/admin/users":
                 if not self.require_admin(min_role="owner"):
                     return
@@ -394,6 +398,8 @@ class H(BaseHTTPRequestHandler):
                 return self.api_admin_changepw()
             if p == "/api/admin/users":
                 return self.api_admin_user_create()
+            if p == "/api/admin/products":
+                return self.api_admin_product_save()
             m = re.match(r"^/api/admin/users/([A-Za-z0-9_.\-]+)/(role|active|resetpw|del)$", p)
             if m:
                 return self.api_admin_user_action(m.group(1), m.group(2))
@@ -649,6 +655,29 @@ class H(BaseHTTPRequestHandler):
             db.add_event("admin_del", None, None, "删除管理员 %s" % name, self.ip())
             return self.j({"ok": True})
         return self.j({"ok": False}, 400)
+
+    def api_admin_product_save(self):
+        """仅 owner：修改套餐名称/天数/价格/可绑账号数/上下架"""
+        me = self.require_admin(csrf=True, min_role="owner")
+        if not me:
+            return
+        d = self.body_json()
+        try:
+            pid = int(d.get("id", 0))
+        except Exception:
+            pid = 0
+        if pid <= 0:
+            return self.j({"ok": False, "code": "BAD", "message": "缺少套餐 id"}, 400)
+        kw = {}
+        for k in ("name", "plan", "days", "price", "max_accounts", "active"):
+            if k in d:
+                kw[k] = d[k]
+        ok, msg = db.update_product(pid, **kw)
+        if not ok:
+            return self.j({"ok": False, "code": "BAD", "message": msg}, 400)
+        db.add_event("product_edit", None, None,
+                     "修改套餐 #%d %s" % (pid, json.dumps(kw, ensure_ascii=False)), self.ip())
+        return self.j({"ok": True, "data": db.get_product(pid)})
 
     def api_admin_login(self):
         ip = self.ip()

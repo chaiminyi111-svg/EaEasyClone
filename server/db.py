@@ -533,6 +533,38 @@ def get_product(pid):
     return dict(r) if r else None
 
 
+def update_product(pid, **kw):
+    """更新套餐（仅 owner）。允许字段：name, plan, days, price, max_accounts, active"""
+    allowed = {}
+    if "name" in kw and kw["name"]:
+        allowed["name"] = str(kw["name"])[:64]
+    if "plan" in kw and kw["plan"]:
+        allowed["plan"] = str(kw["plan"])[:32]
+    if "days" in kw:
+        allowed["days"] = int(kw["days"])
+    if "price" in kw:
+        allowed["price"] = round(float(kw["price"]), 2)
+    if "max_accounts" in kw:
+        allowed["max_accounts"] = max(1, int(kw["max_accounts"]))
+    if "active" in kw:
+        allowed["active"] = 1 if kw["active"] else 0
+    if not allowed:
+        return False, "没有可更新的字段"
+    if allowed.get("price", 1) <= 0:
+        return False, "价格必须大于 0"
+    if allowed.get("days", 1) < 0:
+        return False, "天数不能为负"
+    c = conn()
+    if not c.execute("SELECT 1 FROM products WHERE id=?", (pid,)).fetchone():
+        c.close()
+        return False, "套餐不存在"
+    sets = ",".join("%s=?" % k for k in allowed)
+    c.execute("UPDATE products SET %s WHERE id=?" % sets, list(allowed.values()) + [pid])
+    c.commit()
+    c.close()
+    return True, "ok"
+
+
 def new_order_no():
     return "EE" + time.strftime("%Y%m%d%H%M%S") + secrets.token_hex(4).upper()
 

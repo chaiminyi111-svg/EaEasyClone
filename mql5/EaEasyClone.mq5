@@ -17,15 +17,11 @@ input int    InpGraceMin   = 120;                    // 离线宽限(分钟)
 input double InpGridStep   = 3.00;   // 加单间距(美元)
 input int    InpMaxLevels  = 38;     // 最大层数
 input bool   InpOver       = true;   // 超限后继续加仓
-input bool   InpUseMoneySL = true;   // 启用金额止损
-input double InpMoneySL    = 0.0;    // 止损金额
-input bool   InpUseLevelSL = true;   // 启用层数止损
-input bool   InpUsePair    = false;  // 启用配对
 input double InpSingleTP   = 1.00;   // 单兵止盈
 input double InpBreakeven  = 1.00;   // 保本偏移
 input double InpMaxSpread  = 0.60;   // 最大点差
-input double InpFirstLot   = 0.01;   // 首单手数（仅面板显示，实际手数走固定阶梯表）
-input double InpLastLot    = 2.00;   // 末档手数（仅面板显示，实际手数走固定阶梯表）
+input double InpFirstLot   = 0.01;   // 首单手数
+input double InpLastLot    = 2.00;   // 末档手数
 input double InpLotMult    = 1.0;    // 手数倍数
 input int    InpMagic      = 20261229; // 魔术号
 input int    InpSlippage   = 30;     // 滑点(点)
@@ -365,7 +361,7 @@ void OpenTier(bool isBuy, int tier)
    bool ok = isBuy ? g_trade.Buy(lot, _Symbol, 0.0, 0.0, tp, cmt)
                    : g_trade.Sell(lot, _Symbol, 0.0, 0.0, tp, cmt);
    if(ok)
-      PrintFormat("★ %s 第%d档 → %.2f 手", isBuy ? "多" : "空", tier, lot);
+      PrintFormat("★ %s 第%d档 → %.2f 手 @%.2f", isBuy ? "多" : "空", tier, lot, px);
    else
       PrintFormat("✗ %s 第%d档 失败 %d %s", isBuy ? "多" : "空", tier,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
@@ -420,41 +416,6 @@ void ManageBreakeven()
    }
 }
 
-//+------------------------------------------------------------------+
-//| 配对平仓（可选）                                                     |
-//+------------------------------------------------------------------+
-void ManagePair()
-{
-   if(!InpUsePair) return;
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong tb = PositionGetTicket(i);
-      if(tb == 0) continue;
-      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
-      if(PositionGetInteger(POSITION_TYPE) != POSITION_TYPE_BUY) continue;
-      double pb = PositionGetDouble(POSITION_PROFIT);
-
-      for(int j = PositionsTotal() - 1; j >= 0; j--)
-      {
-         ulong ts = PositionGetTicket(j);
-         if(ts == 0) continue;
-         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-         if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
-         if(PositionGetInteger(POSITION_TYPE) != POSITION_TYPE_SELL) continue;
-         double ps = PositionGetDouble(POSITION_PROFIT);
-         if(pb + ps >= 0)
-         {
-            g_trade.PositionClose(tb);
-            g_trade.PositionClose(ts);
-            PrintFormat("★ 配对平仓 多%.2f + 空%.2f", pb, ps);
-            return;
-         }
-      }
-   }
-}
-
-//+------------------------------------------------------------------+
 //| 网格主逻辑                                                          |
 //+------------------------------------------------------------------+
 void ManageGrid()
@@ -466,14 +427,6 @@ void ManageGrid()
    int nbuy, nsell;
    double lowBuy, highSell, profit;
    ScanPos(nbuy, nsell, lowBuy, highSell, profit);
-
-   // 金额止损
-   if(InpUseMoneySL && InpMoneySL > 0 && profit <= -InpMoneySL)
-   {
-      PrintFormat("★ 触发金额止损 浮亏 %.2f", profit);
-      CloseAll();
-      return;
-   }
 
    // 点差保护
    if(spread > InpMaxSpread) return;
@@ -497,7 +450,6 @@ void ManageGrid()
    }
 
    ManageBreakeven();
-   ManagePair();
 }
 
 //+------------------------------------------------------------------+
@@ -540,6 +492,54 @@ void PanelUpdate()
                                      _Symbol, nbuy, nsell, profit), clrSilver, 9);
    Lbl("step",  12, 102, StringFormat("间距 %.2f ｜ 单兵止盈 %.2f ｜ 最大层数 %d ｜ 首单 %.2f",
                                       InpGridStep, InpSingleTP, InpMaxLevels, InpFirstLot), clrGray, 9);
+
+   // 一键平仓按钮
+   string btn = PFX + "btn_close";
+   if(ObjectFind(0, btn) < 0)
+   {
+      ObjectCreate(0, btn, OBJ_BUTTON, 0, 0, 0);
+      ObjectSetInteger(0, btn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, btn, OBJPROP_XDISTANCE, 12);
+      ObjectSetInteger(0, btn, OBJPROP_YDISTANCE, 124);
+      ObjectSetInteger(0, btn, OBJPROP_XSIZE, 118);
+      ObjectSetInteger(0, btn, OBJPROP_YSIZE, 26);
+      ObjectSetString(0, btn, OBJPROP_FONT, "Microsoft YaHei");
+      ObjectSetInteger(0, btn, OBJPROP_FONTSIZE, 9);
+      ObjectSetInteger(0, btn, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, btn, OBJPROP_STATE, false);
+   }
+   ObjectSetString(0, btn, OBJPROP_TEXT, "手动一键平仓");
+   ObjectSetInteger(0, btn, OBJPROP_BGCOLOR, clrFireBrick);
+   ObjectSetInteger(0, btn, OBJPROP_COLOR, clrWhite);
+}
+
+//+------------------------------------------------------------------+
+//| 一键平仓（面板按钮）                                                        |
+//+------------------------------------------------------------------+
+void CloseAllManual()
+{
+   int n = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
+      if(g_trade.PositionClose(tk)) n++;
+      else PrintFormat("平仓失败 #%I64u：%d %s", tk, g_trade.ResultRetcode(),
+                       g_trade.ResultRetcodeDescription());
+   }
+   PrintFormat("手动一键平仓｜共 %d 单", n);
+}
+
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
+{
+   if(id == CHARTEVENT_OBJECT_CLICK && sparam == PFX + "btn_close")
+   {
+      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      CloseAllManual();
+      PanelUpdate();
+   }
 }
 
 void PanelDelete()
@@ -586,7 +586,7 @@ int OnInit()
 
    PrintFormat("初始化完成 v2.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f",
                g_levels, InpLotMult, InpFirstLot, InpLastLot, InpGridStep);
-   if(InpUseMoneySL && InpMoneySL <= 0)
+   if(0 < 1)
       Print("★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担");
 
    PanelUpdate();

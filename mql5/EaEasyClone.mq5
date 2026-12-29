@@ -24,8 +24,8 @@ input bool   InpUsePair    = false;  // 启用配对
 input double InpSingleTP   = 1.00;   // 单兵止盈
 input double InpBreakeven  = 1.00;   // 保本偏移
 input double InpMaxSpread  = 0.60;   // 最大点差
-input double InpFirstLot   = 0.01;   // 首单手数
-input double InpLastLot    = 2.00;   // 末档手数
+input double InpFirstLot   = 0.01;   // 首单手数（仅面板显示，实际手数走固定阶梯表）
+input double InpLastLot    = 2.00;   // 末档手数（仅面板显示，实际手数走固定阶梯表）
 input double InpLotMult    = 1.0;    // 手数倍数
 input int    InpMagic      = 20261229; // 魔术号
 input int    InpSlippage   = 30;     // 滑点(点)
@@ -291,15 +291,24 @@ bool LicenseInit()
 //+------------------------------------------------------------------+
 //| 手数阶梯                                                            |
 //+------------------------------------------------------------------+
+//| 手数阶梯                                                            |
+//+------------------------------------------------------------------+
+//| 原版 EaEasy 2.0 的 38 档基础手数（与客户/官方仓位计算器同一张表）      |
+//| 1 档 0.01 → 38 档 2.00，合计 10.54 手（未乘倍数）                     |
+double BASE_LOTS[38] =
+{
+   0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.02,       // 1-12
+   0.05,0.05,0.06,0.06,0.07,0.07,0.08,0.08,0.09,0.10,0.15,            // 13-23
+   0.19,0.23,0.26,0.29,0.30,0.35,0.40,0.50,0.60,0.70,0.80,0.90,1,1,2  // 24-38
+};
+
 double LotForTier(int tier)
 {
    if(tier < 1) tier = 1;
-   if(tier > g_levels) tier = g_levels;
-
-   double first = InpFirstLot;
-   double last  = InpLastLot;
-   double ratio = (g_levels <= 1 || first <= 0) ? 1.0 : MathPow(last / first, 1.0 / (g_levels - 1));
-   double lot = first * MathPow(ratio, tier - 1) * InpLotMult;
+   int idx = tier - 1;
+   int mn_idx = 0;
+   if(idx > 37) idx = 37;                                  // 超过 38 档：按末档继续加
+   double lot = BASE_LOTS[idx] * InpLotMult;
 
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double mn   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);

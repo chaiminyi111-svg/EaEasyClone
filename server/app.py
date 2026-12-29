@@ -271,6 +271,8 @@ class H(BaseHTTPRequestHandler):
                 return self.serve_file("index.html", "text/html; charset=utf-8")
             if p == "/buy":
                 return self.serve_file("buy.html", "text/html; charset=utf-8")
+            if p == "/calc":
+                return self.serve_file("calc.html", "text/html; charset=utf-8")
             if p == "/order" or p.startswith("/order/"):
                 return self.serve_file("order.html", "text/html; charset=utf-8")
             if p == "/api/products":

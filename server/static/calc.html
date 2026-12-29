@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EaEasy 2.0 仓位计算器</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  background:#0e1116;color:#e2e8f0;padding:18px;font-size:14px;
+}
+.wrap{max-width:1040px;margin:0 auto}
+h1{font-size:19px;font-weight:600;margin-bottom:4px}
+h1 span{color:#60a5fa}
+.sub{color:#64748b;font-size:12px;margin-bottom:16px}
+
+.card{background:#161b23;border:1px solid #232b38;border-radius:10px;padding:16px;margin-bottom:14px}
+.card h2{font-size:13px;color:#94a3b8;font-weight:600;margin-bottom:12px;letter-spacing:.5px}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{display:block;font-size:12px;color:#94a3b8;margin-bottom:6px}
+label .e{color:#60a5fa;font-family:ui-monospace,Consolas,monospace;font-size:11px}
+input{
+  width:100%;background:#0e1116;border:1px solid #2b3444;border-radius:7px;
+  padding:9px 11px;color:#e2e8f0;font-size:14px;font-family:inherit;outline:none;
+}
+input:focus{border-color:#3b82f6;box-shadow:0 0 0 2px rgba(59,130,246,.15)}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#0e1116;border:1px solid #232b38;border-radius:8px;padding:12px}
+.stat .k{font-size:11px;color:#64748b;margin-bottom:5px}
+.stat .v{font-size:20px;font-weight:600}
+.stat .v.blue{color:#60a5fa}
+.stat .v.red{color:#f87171}
+.stat .v.green{color:#34d399}
+.stat .v.amber{color:#fbbf24}
+.stat .u{font-size:11px;color:#64748b;margin-left:2px}
+
+.tblwrap{max-height:560px;overflow:auto;border:1px solid #232b38;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{
+  position:sticky;top:0;background:#1b2230;color:#94a3b8;font-weight:600;
+  padding:9px 10px;text-align:right;font-size:12px;white-space:nowrap;z-index:2;
+}
+thead th:first-child{text-align:center}
+tbody td{padding:7px 10px;text-align:right;border-top:1px solid #1c232e;font-variant-numeric:tabular-nums}
+tbody td:first-child{text-align:center;color:#64748b}
+tbody tr:hover{background:#1a2130}
+tbody tr.hl{background:rgba(59,130,246,.10)}
+tbody tr.hl td{color:#93c5fd}
+.lot{color:#fbbf24;font-weight:600}
+.neg{color:#f87171}
+.note{font-size:11.5px;color:#64748b;line-height:1.9;margin-top:10px}
+.note b{color:#94a3b8;font-weight:600}
+@media (max-width:640px){
+  body{padding:12px}
+  .stat .v{font-size:16px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>EaEasy <span>2.0</span> 仓位计算器</h1>
+  <div class="sub">参数名和 MT5 里 EA 的「输入」页 <b style="color:#94a3b8">一模一样</b>：把 EA 上填的数字抄过来即可算出真实风险</div>
+
+  <div class="card">
+    <h2>EA 参数（与 MT5「输入」页同名）</h2>
+    <div class="grid">
+      <div><label>InpFirstLot <span class="e">首单手数</span></label><input id="first" type="number" step="0.01" value="0.01"></div>
+      <div><label>InpLastLot <span class="e">末档手数</span></label><input id="last" type="number" step="0.1" value="2.00"></div>
+      <div><label>InpMaxLevels <span class="e">最大层数</span></label><input id="levels" type="number" step="1" value="38"></div>
+      <div><label>InpLotMult <span class="e">手数倍数</span></label><input id="mult" type="number" step="0.1" value="1.0"></div>
+      <div><label>InpGridStep <span class="e">加单间距（美元）</span></label><input id="gap" type="number" step="0.1" value="3.00"></div>
+      <div><label>InpBreakeven <span class="e">保本偏移</span></label><input id="be" type="number" step="0.1" value="1.00"></div>
+    </div>
+    <div style="margin-top:14px">
+      <label style="display:flex;align-items:center;gap:9px;cursor:pointer;margin:0">
+        <input id="over" type="checkbox" checked style="width:17px;height:17px;cursor:pointer">
+        <span style="font-size:13px;color:#cbd5e1">InpOver — 超限后继续加仓（超过 InpMaxLevels 仍按末档手数继续加）</span>
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>行情 / 账户</h2>
+    <div class="grid">
+      <div><label>逆向走了（美元）</label><input id="walk" type="number" step="0.5" min="0" value="30"></div>
+      <div><label>账户资金（美元）</label><input id="bal" type="number" step="10" value="1000"></div>
+      <div><label>每手合约量（盎司）</label><input id="cs" type="number" step="1" value="100"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>汇总</h2>
+    <div class="stats" id="stats"></div>
+  </div>
+
+  <div class="card">
+    <h2>逐档明细</h2>
+    <div class="tblwrap">
+      <table>
+        <thead><tr>
+          <th>档</th><th>本档手数</th><th>累计手数</th><th>逆向走$</th>
+          <th>浮亏$</th><th>解套需回弹$</th><th>还能扛$</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="note">
+      <b>说明</b><br>
+      · 本档手数 = <b>InpFirstLot × (InpLastLot/InpFirstLot)^((档-1)/(InpMaxLevels-1)) × InpLotMult</b>，向下取整到 0.01（和 EA 的 LotForTier 一致）<br>
+      · 第 N 档 = 价格从首单逆向走了 (N−1) × InpGridStep 美元<br>
+      · 浮亏 = <b>(均价偏移 − 当前偏移) × 累计手数 × 每手合约量</b>（黄金 1 手 = 100 盎司，所以 ×100）<br>
+      · 解套需回弹 = 价格从该档位置回弹多少美元，整组回到 均价 + InpBreakeven<br>
+      · 还能扛 = 账户资金 ÷ (累计手数 × 每手合约量)（价格再逆向走这么多美元，本金归零）<br>
+      · 超过 InpMaxLevels 档（勾选 InpOver）后每档手数 = InpLastLot × InpLotMult<br>
+      · ⚠ 仅按价格计算，不含点差 / 佣金 / 隔夜费 / 浮亏波动，仅供参考
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v,d=2) => v.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+
+function calc(){
+  const first = Math.max(0.001, parseFloat($('first').value)||0.01);
+  const last  = Math.max(0.001, parseFloat($('last').value)||2.00);
+  const levels= Math.max(1, Math.floor(parseFloat($('levels').value)||38));
+  const mult  = Math.max(0.01, parseFloat($('mult').value)||1);
+  const gap   = Math.max(0.1, parseFloat($('gap').value)||3);
+  const be    = Math.max(0, parseFloat($('be').value)||0);
+  const walkIn= Math.max(0, parseFloat($('walk').value)||0);
+  const over  = $('over').checked;
+  const bal   = Math.max(0, parseFloat($('bal').value)||0);
+  const cs    = Math.max(1, parseFloat($('cs').value)||100);
+
+  const ratio = (levels<=1||first<=0) ? 1.0 : Math.pow(last/first, 1.0/(levels-1));
+  const lotFor = t => {
+    if(t > levels) t = levels;
+    let lot = first * Math.pow(ratio, t-1) * mult;
+    lot = Math.floor(lot/0.01 + 1e-9) * 0.01;
+    if(lot < 0.01) lot = 0.01;
+    return Math.round(lot*100)/100;
+  };
+
+  let n = Math.floor(walkIn/gap)+1;
+  n = over ? Math.min(100, n) : Math.min(levels, n);
+
+  let cum=0, sumPV=0;
+  const rows=[];
+  let lastRow=null;
+
+  for(let i=0;i<n;i++){
+    const lot = lotFor(i+1);
+    const off = -(i*gap);          // 相对首单的偏移（负数=逆向走）
+    cum   += lot;
+    sumPV += lot*off;
+    const avg  = sumPV/cum;        // 均价偏移
+    const loss = (avg - off)*cum*cs;      // 美元浮亏
+    const back = avg + be - off;          // 解套需回弹
+    const can  = cum>0 ? bal/(cum*cs) : 0;
+    rows.push({i:i+1, lot, cum, walk:i*gap, avg, loss, back, can});
+    lastRow = rows[rows.length-1];
+  }
+
+  $('tbody').innerHTML = rows.map(r=>`
+    <tr class="${r.i===n?'hl':''}">
+      <td>${r.i}</td>
+      <td class="lot">${fmt(r.lot,2)}</td>
+      <td>${fmt(r.cum,2)}</td>
+      <td class="blue">${fmt(r.walk,2)}</td>
+      <td class="neg">−${fmt(r.loss,2)}</td>
+      <td>${fmt(r.back,2)}</td>
+      <td>${fmt(r.can,2)}</td>
+    </tr>`).join('');
+
+  $('stats').innerHTML = `
+    <div class="stat"><div class="k">已到档位</div><div class="v">${n}<span class="u">${n>levels?"(超限)":"/"+levels+" 档"}</span></div></div>
+    <div class="stat"><div class="k">逆向走了</div><div class="v blue">${fmt(walkIn,2)}<span class="u">美元</span></div></div>
+    <div class="stat"><div class="k">累计手数</div><div class="v amber">${fmt(lastRow.cum,2)}<span class="u">手</span></div></div>
+    <div class="stat"><div class="k">当前浮亏</div><div class="v red">−${fmt(lastRow.loss,2)}<span class="u">$</span></div></div>
+    <div class="stat"><div class="k">解套需回弹</div><div class="v blue">${fmt(lastRow.back,2)}<span class="u">$</span></div></div>
+    <div class="stat"><div class="k">还能扛</div><div class="v ${lastRow.can<5?'red':'green'}">${fmt(lastRow.can,2)}<span class="u">美元</span></div></div>
+  `;
+}
+
+['first','last','levels','mult','gap','be','walk','bal','cs'].forEach(id=>$(id).addEventListener('input', calc));
+$('over').addEventListener('change', calc);
+calc();
+</script>
+</body>
+</html>

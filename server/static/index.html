@@ -334,7 +334,11 @@ function loadOrders(p){
      </tr>`).join('') || '<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">暂无订单</td></tr>';
    });
 }
-function odeliver(no){
+function copylink(u, acct){
+  if(!u){ toast('该授权没有预设账号'); return; }
+  const full = location.origin + u;
+  navigator.clipboard.writeText(full).then(()=>toast('已复制: '+full)).catch(()=>prompt('复制这个链接给客户：', full));
+}function odeliver(no){
   const a = prompt('该订单的 MT5 账号（填了就免卡密、按账号自动授权；留空 = 发普通卡密）','');
   if(a === null) return;
   const acct = parseInt(a||'0')||0;
@@ -357,7 +361,7 @@ function load(p){
        <td><span class="tag ${TAGC[it.state]}">${NAMEC[it.state]}</span></td>
        <td>${fmt(it.expires_at)}</td>
        <td>${it.accounts.length?esc(it.accounts.join(', ')):'<span class="muted">—</span>'}</td>
-       <td>${it.bind_account?`${it.bind_account} <a class="sm" href="/dl/acct/${it.bind_account}" style="color:#3b82f6">下载</a>`:'<span class="muted">—</span>'}</td>
+       <td>${it.bind_account?`${it.bind_account}<br><button class="sm" onclick="copylink('${it.dl_url||''}','${it.bind_account}')">复制下载链接</button> <a class="sm" href="${it.dl_url||'#'}" style="color:#3b82f6">下载</a>`:'<span class="muted">—</span>'}</td>
        <td class="muted">${esc((it.note||'').slice(0,40))}</td>
        <td style="white-space:nowrap">
          ${it.status==='active'

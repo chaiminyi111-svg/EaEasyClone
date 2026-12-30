@@ -40,6 +40,13 @@ def _lic_sig(account, exp):
                     hashlib.sha256).hexdigest()[:16]
 
 
+def _dl_token(account):
+    """按账号下载链接的 token（防止随便扫账号拿文件）"""
+    msg = "dl|%d" % int(account)
+    return hmac.new(LIC_SECRET.encode("utf-8"), msg.encode("utf-8"),
+                    hashlib.sha256).hexdigest()[:16]
+
+
 def _load_secret():
     """密钥：优先环境变量；否则本地随机生成并落盘（绝不使用硬编码默认值）"""
     env = os.environ.get("EAEASY_SECRET", "")
@@ -337,6 +344,10 @@ class H(BaseHTTPRequestHandler):
             m = re.match(r"^/dl/acct/(\d+)$", p)
             if m:
                 acct = int(m.group(1))
+                tok = (parse_qs(u.query).get("t") or [""])[0]
+                if tok != _dl_token(acct):
+                    return self.j({"ok": False, "code": "BAD_TOKEN",
+                                   "message": "下载链接无效，请向客服要新的链接"}, 403)
                 lic = db.find_license_by_account(acct)
                 if not lic:
                     return self.j({"ok": False, "code": "NO_LICENSE",
@@ -345,6 +356,38 @@ class H(BaseHTTPRequestHandler):
                 if exp is None:
                     exp = 0 if lic["days"] == 0 else int(lic["created_at"]) + int(lic["days"]) * 86400
                 nm = "EaEasyClone_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
+                # 浏览器打开 → 给一个落地页；?d=1 或非浏览器 → 直推文件
+                qs = parse_qs(u.query)
+                if "d" not in qs and "text/html" in (self.headers.get("Accept") or ""):
+                    exp_txt = "永久" if exp == 0 else time.strftime("%Y-%m-%d", time.localtime(exp))
+                    left = "永久" if exp == 0 else "%d 天" % max(0, (exp - int(time.time())) // 86400)
+                    dl = "/dl/acct/%d?t=%s&d=1" % (acct, tok)
+                    body = ("<!doctype html><meta charset=utf-8>"
+                            "<title>EaEasy 下载</title>"
+                            "<style>body{font:16px/1.7 -apple-system,'Microsoft YaHei',sans-serif;"
+                            "max-width:620px;margin:40px auto;padding:0 20px;color:#111}"
+                            "a.big{display:block;text-align:center;padding:16px;background:#2563eb;color:#fff;"
+                            "text-decoration:none;border-radius:10px;font-size:18px;margin:22px 0}"
+                            "code{background:#f2f4f8;padding:2px 6px;border-radius:4px}"
+                            ".warn{background:#fff7e6;border-left:4px solid #f59e0b;padding:12px 14px;"
+                            "border-radius:6px;margin:18px 0}ol{padding-left:22px}</style>"
+                            "<h2>EaEasy v2.0 授权已开通</h2>"
+                            "<p>账号 <b>%d</b>｜到期 <b>%s</b>｜剩余 <b>%s</b></p>"
+                            "<a class=big href='%s'>⬇ 下载 EA（离线授权·零配置）</a>"
+                            "<p style='color:#666'>文件名：<code>%s</code></p>"
+                            "<ol><li>把下载的 .ex5 放到 MT5 的 <code>MQL5\\Experts\\</code> 文件夹</li>"
+                            "<li>Ctrl+N 导航器 → 右键刷新 → 把它拖到 XAUUSD 图表上</li>"
+                            "<li>参数一个都不用填，直接点确定；确认顶部「算法交易」是绿色</li></ol>"
+                            "<div class=warn>⚠ <b>不要重命名这个 .ex5 文件</b>——文件名就是授权。"
+                            "浏览器重复下载自动加的 (1) 不影响。<br>"
+                            "无需联网、无需加 WebRequest 白名单。</div>") % (acct, exp_txt, left, dl, nm)
+                    b = body.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                    return
                 return self.serve_download("EaEasyClone.ex5", nm)
 
             m = re.match(r"^/dl/ea/([A-Za-z0-9]+)$", p)
@@ -410,6 +453,10 @@ class H(BaseHTTPRequestHandler):
                 q = parse_qs(u.query)
                 pg, sz = page_args(q)
                 r = db.list_licenses(q.get("q", [""])[0], q.get("status", [""])[0], pg, sz)
+                for it in r.get("items", []):
+                    if it.get("bind_account"):
+                        it["dl_url"] = "/dl/acct/%d?t=%s" % (it["bind_account"],
+                                                             _dl_token(it["bind_account"]))
                 return self.j({"ok": True, "data": r})
             if p == "/api/admin/events":
                 if not self.require_admin():

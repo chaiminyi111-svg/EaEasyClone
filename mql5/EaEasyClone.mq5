@@ -6,35 +6,45 @@
 #property copyright "EaEasyClone"
 #property link      ""
 #property version   "2.00"
-#property description "EaEasy v2.0 ｜ 双向网格 + 同向配对平仓 + 授权绑定账号+到期日"
+#property description "EaEasy"
+#property description "双向网格 + 等差数列手数阶梯 + 整组加权均价保本止盈"
+#property description "参数默认值已按原版配置好，挂上即可"
+#property description "* 默认无止损：请先设置止损金额再实盘运行"
+#property description "EaEasy v2.0（同向配对平仓 + 授权绑定账号 + 到期日）"
 
 #include <Trade\Trade.mqh>
 
-//======================= 输入参数 ===================================
-input string InpKey        = "";                           // 授权卡密(留空=按账号自动授权)
-input string InpServer     = "https://dajiao.cc.cd:8010";  // 授权服务器地址
-input int    InpGraceMin   = 120;                    // 离线宽限(分钟)
+//======================= 输入参数（与原版一致，共 8 项）===============
+input group "① 参数表（与原版完全一致）"
+input double 加单间距       = 3.0;     // 加单间距(美元，属性可调)
+input int    magic_number   = 0;       // 魔术号(原版=0，靠 comment 认单)
 
-input double InpGridStep   = 3.00;   // 加单间距(美元)
-input int    InpMaxLevels  = 38;     // 最大层数
-input bool   InpOver       = true;   // 超限后继续加仓
-input double InpSingleTP   = 1.00;   // 单兵止盈
-input double InpBreakeven  = 1.00;   // 保本偏移(整组加权均价±)
-input double InpMaxSpread  = 0.60;   // 最大点差
-input double InpFirstLot   = 0.01;   // 首单手数(仅显示)
-input double InpLastLot    = 2.00;   // 末档手数(仅显示)
-input double InpLotMult    = 1.0;    // 手数倍数
+input group "② 止盈与加仓逻辑（价格单位：美元，如 0.80 表示 80 个点）"
+input int    最大层数       = 38;      // 最大层数
+input bool   超限后继续加仓 = true;    // 超限后继续加仓
 
-input double InpMoneySL    = 0.0;    // 止损金额(0=关，与原版一致)
-input bool   InpPairOn     = true;   // 同向配对
-input int    InpPairStart  = 3;      // 配对启动档
-input double InpPairTrigger= 5.00;   // 配对触发金额(美元)
-input double InpPairLot    = 0.01;   // 保护单手数
-input int    InpArmSec     = 15;     // 一键平仓上膛秒数
+input group "③ 风控（原版没有，建议全部开启）"
+input bool   启用金额止损   = true;    // 全仓浮亏达到止损金额就全平
+input double 止损金额       = 0.0;     // 全仓浮亏达到这个金额就全平并重新开始
+input bool   启用层数止损   = true;    // 某一方向达到层数上限就整组平仓
 
-input int    InpMagic      = 0;      // 魔术号(原版=0，靠 comment 认单)
-input int    InpSlippage   = 30;     // 滑点(点)
+input group "⑤ 同向配对平仓"
+input bool   启用配对       = false;   // 同向配对平仓
 
+//======================= 内部常量（原版不暴露在参数表）================
+const string 授权服务器   = "https://dajiao.cc.cd:8010";  // 授权服务器
+const int    宽限分钟     = 120;      // 离线宽限
+const double 单兵止盈     = 1.00;     // 单兵止盈
+const double 保本偏移     = 1.00;     // 整组加权均价±
+const double 最大点差     = 0.60;     // 最大点差
+const int    配对启动档   = 3;        // 配对启动档
+const double 配对触发     = 5.00;     // 配对触发金额
+const double 保护单手数   = 0.01;     // 保护单手数
+const int    上膛秒数     = 15;       // 一键平仓上膛秒数
+const int    滑点         = 30;       // 滑点(点)
+const double 手数倍数     = 1.0;      // 手数倍数
+const double 首单手数     = 0.01;     // 仅显示
+const double 末档手数     = 2.00;     // 仅显示
 //======================= 全局状态 ===================================
 CTrade g_trade;
 bool   g_auth    = false;   // 授权有效
@@ -124,7 +134,7 @@ bool JBool(const string js, const string key)
 //+------------------------------------------------------------------+
 int HttpPost(const string path, const string body, string &resp)
 {
-   string url = InpServer + path;
+   string url = 授权服务器 + path;
    uchar ubuf[];
    int n = StringLen(body);
    char data[];
@@ -143,7 +153,7 @@ int HttpPost(const string path, const string body, string &resp)
    if(code == -1)
    {
       int err = GetLastError();
-      PrintFormat("✗ WebRequest 失败 err=%d (检查 工具→选项→EA→允许 WebRequest 白名单: %s)", err, InpServer);
+      PrintFormat("✗ WebRequest 失败 err=%d (检查 工具→选项→EA→允许 WebRequest 白名单: %s)", err, 授权服务器);
       resp = "";
       return -err;
    }
@@ -343,11 +353,28 @@ bool CacheLoad()
 }
 
 //+------------------------------------------------------------------+
+//| 授权: 卡密（原版无此参数，改为从 MQL5\Files\eaeasy_key.txt 读）        |
+//|   文件不存在/为空 → 按账号自动授权或离线文件名授权                        |
+//+------------------------------------------------------------------+
+string LicKeyFromFile()
+{
+   int h = FileOpen("eaeasy_key.txt", FILE_READ | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return "";
+   string k = FileReadString(h);
+   FileClose(h);
+   StringTrimLeft(k);
+   StringTrimRight(k);
+   StringToUpper(k);
+   if(k == "AUTO" || k == "-" || k == "0" || k == "NONE") return "";
+   return k;
+}
+
+//+------------------------------------------------------------------+
 //| 授权: 激活                                                          |
 //+------------------------------------------------------------------+
 bool LicenseActivate()
 {
-   string key = InpKey;
+   string key = LicKeyFromFile();
    StringTrimLeft(key);
    StringTrimRight(key);
    StringToUpper(key);
@@ -393,7 +420,7 @@ bool LicenseHeartbeat()
    if(code != 200)
    {
       long offline = (long)TimeCurrent() - g_lastOk;
-      if(InpGraceMin > 0 && offline < (long)InpGraceMin * 60) return true;
+      if(宽限分钟 > 0 && offline < (long)宽限分钟 * 60) return true;
       Print("✗ 心跳失败且超过离线宽限");
       return false;
    }
@@ -455,9 +482,9 @@ bool LicenseInit()
          return false;
       }
       long offline = (long)TimeCurrent() - g_lastOk;
-      if(InpGraceMin > 0 && offline < (long)InpGraceMin * 60 && (g_expire == 0 || g_expire > (long)TimeCurrent()))
+      if(宽限分钟 > 0 && offline < (long)宽限分钟 * 60 && (g_expire == 0 || g_expire > (long)TimeCurrent()))
       {
-         PrintFormat("⚠ 离线运行（上次心跳 %d 分钟前，宽限 %d 分钟）", (int)(offline / 60), InpGraceMin);
+         PrintFormat("⚠ 离线运行（上次心跳 %d 分钟前，宽限 %d 分钟）", (int)(offline / 60), 宽限分钟);
          return true;
       }
    }
@@ -480,7 +507,7 @@ double LotForTier(int tier)
    if(tier < 1) tier = 1;
    int idx = tier - 1;
    if(idx > 37) idx = 37;                                  // 超过 38 档：按末档继续加
-   double lot = BASE_LOTS[idx] * InpLotMult;
+   double lot = BASE_LOTS[idx] * 手数倍数;
 
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double mn   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
@@ -620,7 +647,7 @@ void OpenTier(bool isBuy, int tier)
    double lot = LotForTier(tier);
    int dg = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    double px = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   double tp = NormalizeDouble(isBuy ? px + InpSingleTP : px - InpSingleTP, dg);
+   double tp = NormalizeDouble(isBuy ? px + 单兵止盈 : px - 单兵止盈, dg);
    string cmt = TierCmt(isBuy, tier);
 
    bool ok = isBuy ? g_trade.Buy(lot, _Symbol, 0.0, 0.0, tp, cmt)
@@ -666,8 +693,8 @@ void ManageGroupTP()
    if(ArraySize(buys) > 0)
    {
       double tp;
-      if(ArraySize(buys) == 1) tp = buys[0].px + InpSingleTP;
-      else                     tp = WeightedAvg(buys) + InpBreakeven;
+      if(ArraySize(buys) == 1) tp = buys[0].px + 单兵止盈;
+      else                     tp = WeightedAvg(buys) + 保本偏移;
       tp = NormalizeDouble(tp, dg);
       for(int i = 0; i < ArraySize(buys); i++)
       {
@@ -681,8 +708,8 @@ void ManageGroupTP()
    if(ArraySize(sells) > 0)
    {
       double tp;
-      if(ArraySize(sells) == 1) tp = sells[0].px - InpSingleTP;
-      else                      tp = WeightedAvg(sells) - InpBreakeven;
+      if(ArraySize(sells) == 1) tp = sells[0].px - 单兵止盈;
+      else                      tp = WeightedAvg(sells) - 保本偏移;
       tp = NormalizeDouble(tp, dg);
       for(int i = 0; i < ArraySize(sells); i++)
       {
@@ -699,7 +726,7 @@ void ManageGroupTP()
 //+------------------------------------------------------------------+
 void OpenProtect(bool isBuy)
 {
-   double lot = InpPairLot;
+   double lot = 保护单手数;
    double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
    double mn   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    if(step <= 0) step = 0.01;
@@ -727,7 +754,7 @@ void SortByProfitAsc(PosInfo &arr[])
 void TryPair(bool isBuy, PosInfo &mine[], PosInfo &other[])
 {
    int nm = ArraySize(mine);
-   if(nm < InpPairStart) return;
+   if(nm < 配对启动档) return;
 
    string pcmt = isBuy ? "保护多" : "保护空";
    int pi = -1;
@@ -736,7 +763,7 @@ void TryPair(bool isBuy, PosInfo &mine[], PosInfo &other[])
    if(pi < 0) { OpenProtect(isBuy); return; }
 
    double pf = mine[pi].profit;
-   if(pf < InpPairTrigger) return;
+   if(pf < 配对触发) return;
 
    // 对侧按浮亏从大到小
    PosInfo cand[];
@@ -773,7 +800,7 @@ void TryPair(bool isBuy, PosInfo &mine[], PosInfo &other[])
 
 void ManagePair()
 {
-   if(!InpPairOn) return;
+   if(!启用配对) return;
    PosInfo buys[], sells[];
    Collect(buys, sells);
    TryPair(true,  buys,  sells);
@@ -785,15 +812,54 @@ void ManagePair()
 //+------------------------------------------------------------------+
 void ManageMoneySL()
 {
-   if(InpMoneySL <= 0) return;
+   if(!启用金额止损 || 止损金额 <= 0) return;
    PosInfo buys[], sells[];
    Collect(buys, sells);
    double pf = SumProfit(buys) + SumProfit(sells);
-   if(pf > -InpMoneySL) return;
+   if(pf > -止损金额) return;
 
-   PrintFormat("★ 金额止损触发｜浮亏 %.2f ≥ %.2f，全平后重新开始", pf, InpMoneySL);
+   PrintFormat("★ 金额止损触发｜浮亏 %.2f ≥ %.2f，全平后重新开始", pf, 止损金额);
    CloseAll();
    g_cntBuy = 0; g_cntSell = 0;
+}
+
+//+------------------------------------------------------------------+
+//| 层数止损：某一方向达到层数上限就整组平仓（只平网格单，不碰保护单）        |
+//+------------------------------------------------------------------+
+void ManageLevelSL()
+{
+   if(!启用层数止损 || 最大层数 <= 0) return;
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+
+   if(g_cntBuy >= 最大层数)
+   {
+      int n = 0;
+      for(int i = 0; i < ArraySize(buys); i++)
+      {
+         if(buys[i].cmt == "保护多" || buys[i].cmt == "保护空") continue;
+         if(g_trade.PositionClose(buys[i].tk)) n++;
+      }
+      if(n > 0)
+      {
+         PrintFormat("★ 层数止损｜多 已到 %d 档上限，整组平仓 %d 单", g_cntBuy, n);
+         g_cntBuy = 0;
+      }
+   }
+   if(g_cntSell >= 最大层数)
+   {
+      int n = 0;
+      for(int i = 0; i < ArraySize(sells); i++)
+      {
+         if(sells[i].cmt == "保护多" || sells[i].cmt == "保护空") continue;
+         if(g_trade.PositionClose(sells[i].tk)) n++;
+      }
+      if(n > 0)
+      {
+         PrintFormat("★ 层数止损｜空 已到 %d 档上限，整组平仓 %d 单", g_cntSell, n);
+         g_cntSell = 0;
+      }
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -810,11 +876,12 @@ void ManageGrid()
    SyncCounters(buys, sells);
 
    ManageMoneySL();
+   ManageLevelSL();
    ManageGroupTP();
    ManagePair();
 
    // 点差保护
-   if(spread > InpMaxSpread)
+   if(spread > 最大点差)
    {
       PrintFormat("点差 %.2f 过大，暂停开仓", spread);
       return;
@@ -832,10 +899,10 @@ void ManageGrid()
    else
    {
       double low = LowPrice(buys);
-      if(low > 0 && bid <= low - InpGridStep)
+      if(low > 0 && bid <= low - 加单间距)
       {
          int next = g_cntBuy + 1;
-         if(next <= InpMaxLevels || InpOver) OpenTier(true, next);
+         if(next <= 最大层数 || 超限后继续加仓) OpenTier(true, next);
       }
    }
 
@@ -845,10 +912,10 @@ void ManageGrid()
    else
    {
       double high = HighPrice(sells);
-      if(high > 0 && ask >= high + InpGridStep)
+      if(high > 0 && ask >= high + 加单间距)
       {
          int next = g_cntSell + 1;
-         if(next <= InpMaxLevels || InpOver) OpenTier(false, next);
+         if(next <= 最大层数 || 超限后继续加仓) OpenTier(false, next);
       }
    }
 }
@@ -936,26 +1003,26 @@ void PanelUpdate()
                                      DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
                                      DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2)), clrSilver, 9);
    Lbl("grid",  12, 82, StringFormat("%s · 间距 %.2f ｜ 多 %d/%d ｜ 空 %d/%d ｜ 今日 %d 单",
-                                     _Symbol, InpGridStep, g_cntBuy, InpMaxLevels, g_cntSell, InpMaxLevels, g_today), clrSilver, 9);
+                                     _Symbol, 加单间距, g_cntBuy, 最大层数, g_cntSell, 最大层数, g_today), clrSilver, 9);
    Lbl("sl",    12, 102, StringFormat("层 %d/%d · 止损%s · 配对%d ｜ 浮亏 %s",
-                                      g_cntBuy + g_cntSell, InpMaxLevels * 2,
-                                      (InpMoneySL > 0 ? DoubleToString(InpMoneySL, 2) : "未设"),
+                                      g_cntBuy + g_cntSell, 最大层数 * 2,
+                                      (启用金额止损 && 止损金额 > 0 ? DoubleToString(止损金额, 2) : "未设"),
                                       g_pairRounds, DoubleToString(pfAll, 2)), clrGray, 9);
    Lbl("pair",  12, 122, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
-                                      InpPairStart, InpPairTrigger, g_pairRounds), clrGray, 9);
+                                      配对启动档, 配对触发, g_pairRounds), clrGray, 9);
 
    // 保护单状态行
    string sBuy = "", sSell = "";
    for(int i = 0; i < ArraySize(buys); i++)
       if(buys[i].cmt == "保护多")
          sBuy = StringFormat("多 保护 %.2f手@%.2f 还差 %.2f", buys[i].lot, buys[i].px,
-                             MathMax(0.0, InpPairTrigger - buys[i].profit));
+                             MathMax(0.0, 配对触发 - buys[i].profit));
    for(int i = 0; i < ArraySize(sells); i++)
       if(sells[i].cmt == "保护空")
          sSell = StringFormat("空 保护 %.2f手@%.2f 还差 %.2f", sells[i].lot, sells[i].px,
-                              MathMax(0.0, InpPairTrigger - sells[i].profit));
-   if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, InpPairStart);
-   if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, InpPairStart);
+                              MathMax(0.0, 配对触发 - sells[i].profit));
+   if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, 配对启动档);
+   if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, 配对启动档);
    Lbl("pb", 12, 142, sBuy,  clrKhaki, 9);
    Lbl("ps", 12, 162, sSell, clrKhaki, 9);
 
@@ -987,8 +1054,8 @@ void ArmClose()
    if(n == 0) { Print("当前没有持仓"); return; }
 
    g_armed = true;
-   g_armUntil = (long)TimeCurrent() + InpArmSec;
-   PrintFormat("已上膛：%d 秒内点『确认』平掉全部 %d 单", InpArmSec, n);
+   g_armUntil = (long)TimeCurrent() + 上膛秒数;
+   PrintFormat("已上膛：%d 秒内点『确认』平掉全部 %d 单", 上膛秒数, n);
    PanelUpdate();
 }
 
@@ -1043,7 +1110,7 @@ void PanelDelete()
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   g_levels = MathMax(1, InpMaxLevels);
+   g_levels = MathMax(1, 最大层数);
 
    if((ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
    {
@@ -1063,10 +1130,10 @@ int OnInit()
                SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP),
                (int)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL));
    PrintFormat("价格参数：加单间距 %.2f 美元｜单兵止盈 %.2f｜保本偏移 %.2f｜最大点差 %.2f",
-               InpGridStep, InpSingleTP, InpBreakeven, InpMaxSpread);
+               加单间距, 单兵止盈, 保本偏移, 最大点差);
 
-   g_trade.SetExpertMagicNumber(InpMagic);
-   g_trade.SetDeviationInPoints(InpSlippage);
+   g_trade.SetExpertMagicNumber(magic_number);
+   g_trade.SetDeviationInPoints(滑点);
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_trade.SetAsyncMode(false);
 
@@ -1077,11 +1144,12 @@ int OnInit()
       PrintFormat("★ 授权有效｜账号 %I64d｜剩余 %d 天", g_acct, g_days);
 
    PrintFormat("初始化完成 v2.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f",
-               g_levels, InpLotMult, InpFirstLot, InpLastLot, InpGridStep);
-   if(InpMoneySL <= 0)
+               g_levels, 手数倍数, 首单手数, 末档手数, 加单间距);
+   if(!启用金额止损 || 止损金额 <= 0)
       Print("★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担");
    else
-      PrintFormat("★ 金额止损：%.2f", InpMoneySL);
+      PrintFormat("★ 金额止损：%.2f", 止损金额);
+   PrintFormat("★ 层数止损：%s（上限 %d 档）", 启用层数止损 ? "开" : "关", 最大层数);
 
    // 重启后恢复计数器（按实际持仓）
    PosInfo buys[], sells[];

@@ -29,6 +29,16 @@ import pay
 HOST = os.environ.get("EAEASY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("EAEASY_PORT", "8000"))
 
+# 离线授权签名密钥（必须与 EA 里的 LIC_SECRET 一致）
+LIC_SECRET = os.environ.get("EAEASY_LIC_SECRET", "EaEasy-Offline-2026-9f3a1c7b")
+
+
+def _lic_sig(account, exp):
+    """离线授权签名 = HMAC-SHA256("账号|到期", LIC_SECRET) 前 16 位 hex"""
+    msg = "%d|%d" % (int(account), int(exp))
+    return hmac.new(LIC_SECRET.encode("utf-8"), msg.encode("utf-8"),
+                    hashlib.sha256).hexdigest()[:16]
+
 
 def _load_secret():
     """密钥：优先环境变量；否则本地随机生成并落盘（绝不使用硬编码默认值）"""
@@ -330,7 +340,15 @@ class H(BaseHTTPRequestHandler):
                 if not o:
                     return self.j({"ok": False, "code": "ORDER_NOT_FOUND"}, 404)
                 acct = int(o.get("account") or 0)
-                nm = "EaEasyClone_%s.ex5" % (acct if acct else "通用")
+                nm = "EaEasyClone.ex5"
+                if acct and o.get("license_key"):
+                    lic = db.get_license_by_key(o["license_key"])
+                    if lic:
+                        exp = lic["expires_at"]
+                        if exp is None:
+                            # 未激活的授权：到期时间 = 开卡时间 + 天数（不写库，保持可重复下载一致）
+                            exp = 0 if lic["days"] == 0 else int(lic["created_at"]) + int(lic["days"]) * 86400
+                        nm = "EaEasyClone_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
                 return self.serve_download("EaEasyClone.ex5", nm)
             m = re.match(r"^/dl/set/([A-Za-z0-9]+)$", p)
             if m:

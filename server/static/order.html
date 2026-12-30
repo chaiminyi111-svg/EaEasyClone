@@ -63,10 +63,11 @@ function poll(){
     if(d.status === 'delivered' && d.license_key){
       if(d.account){
         html += `<div class="key">账号 ${d.account} 已开通</div>
-          <a class="copy" style="display:block;text-align:center;text-decoration:none" href="${d.dl_ea}">⬇ 下载已配置好的 EA（免卡密）</a>
+          <a class="copy" style="display:block;text-align:center;text-decoration:none" href="${d.dl_ea}">⬇ 下载 EA（离线授权·零配置）</a>
           <div class="hint">把下载的 .ex5 放进 MT5 的 <b>MQL5\\Experts\\</b> 文件夹，拖到 XAUUSD 图表上，
-          <b>参数一个都不用填</b>，EA 会自动按账号 ${d.account} 授权。</div>
-          <div class="hint" style="margin-top:12px">唯一要手动做的：工具 → 选项 → EA 交易 → 允许 WebRequest → 添加 <b>https://dajiao.cc.cd</b></div>`;
+          <b>参数一个都不用填，也不用改任何设置</b>。授权已经写在文件名里，EA 本地验证，
+          <b>不需要联网、不需要加 WebRequest 白名单</b>。</div>
+          <div class="hint" style="margin-top:12px">⚠ 不要重命名这个 .ex5 文件（文件名就是授权），否则会提示「签名不对」。</div>`;
       } else {
         html += `<div class="key">${esc(d.license_key)}</div>
           <button class="copy" onclick="navigator.clipboard.writeText('${esc(d.license_key)}');this.textContent='已复制'">复制卡密</button>

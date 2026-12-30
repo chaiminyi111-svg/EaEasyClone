@@ -34,7 +34,10 @@ try:
     no = o["out_trade_no"]
     print("api/order :", get("/api/order/%s?contact=qq@x.com" % no).decode())
     b = get("/dl/ea/" + no)
-    print("dl/ea/%s : %d bytes, ex5=%s" % (no, len(b), b[:2] == b"MZ"))
+    print("dl/ea/%s : %d bytes, ex5=%s" % (no, len(b), b[:3] == b"EX5"))
+    import urllib.request as _u
+    _r = _u.urlopen("http://127.0.0.1:8022/dl/ea/" + no)
+    print("dl filename :", _r.headers.get("Content-Disposition"))
     s = get("/dl/set/" + no).decode()
     print("dl/set/%s : %r" % (no, s))
 finally:

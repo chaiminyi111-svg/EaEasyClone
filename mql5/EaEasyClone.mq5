@@ -47,6 +47,8 @@ long   g_acct    = 0;
 string g_machine = "";      // 设备码
 int    g_levels  = 38;      // 实际层数
 string PFX       = "EEC_";
+bool   g_offline = false;    // 离线授权（文件名携带签名）
+string g_licsrc  = "";       // 授权来源说明
 
 // —— 原版行为状态 ——
 int    g_cntBuy  = 0;       // 多方向档位计数器
@@ -182,6 +184,126 @@ uint Fnv1a(const string s)
 }
 
 //+------------------------------------------------------------------+
+//| 离线授权：HMAC-SHA256（MQL5 的 CryptEncode 不支持 HMAC，手写）        |
+//+------------------------------------------------------------------+
+#define LIC_SECRET "EaEasy-Offline-2026-9f3a1c7b"
+
+string ToHexStr(const uchar &a[])
+{
+   string s = "";
+   for(int i = 0; i < ArraySize(a); i++) s += StringFormat("%02x", a[i]);
+   return s;
+}
+
+void Sha256Raw(const uchar &data[], uchar &out[])
+{
+   uchar nokey[];
+   ArrayResize(out, 0);
+   if(!CryptEncode(CRYPT_HASH_SHA256, data, nokey, out))
+      PrintFormat("✗ CryptEncode 失败 err=%d", GetLastError());
+}
+
+void HmacSha256Raw(const string msg, const string key, uchar &out[])
+{
+   uchar kb[64];
+   ArrayInitialize(kb, 0);
+   uchar kraw[];
+   StringToCharArray(key, kraw, 0, StringLen(key), CP_UTF8);
+   if(ArraySize(kraw) > 64)
+   {
+      uchar kh[];
+      Sha256Raw(kraw, kh);
+      ArrayCopy(kb, kh, 0, 0, ArraySize(kh));
+   }
+   else if(ArraySize(kraw) > 0)
+      ArrayCopy(kb, kraw, 0, 0, ArraySize(kraw));
+
+   uchar ipad[64], opad[64];
+   for(int i = 0; i < 64; i++) { ipad[i] = kb[i] ^ 0x36; opad[i] = kb[i] ^ 0x5C; }
+
+   uchar mraw[];
+   StringToCharArray(msg, mraw, 0, StringLen(msg), CP_UTF8);
+
+   uchar inner_in[], inner[];
+   ArrayResize(inner_in, 64 + ArraySize(mraw));
+   ArrayCopy(inner_in, ipad, 0, 0, 64);
+   ArrayCopy(inner_in, mraw, 64, 0, ArraySize(mraw));
+   Sha256Raw(inner_in, inner);
+
+   uchar outer_in[];
+   ArrayResize(outer_in, 64 + ArraySize(inner));
+   ArrayCopy(outer_in, opad, 0, 0, 64);
+   ArrayCopy(outer_in, inner, 64, 0, ArraySize(inner));
+   Sha256Raw(outer_in, out);
+}
+
+string HmacSha256Hex(const string msg, const string key)
+{
+   uchar out[];
+   HmacSha256Raw(msg, key, out);
+   return ToHexStr(out);
+}
+
+//+------------------------------------------------------------------+
+//| 离线授权：文件名 = EaEasyClone_<账号>_<到期时间戳>_<16位签名>.ex5        |
+//| 签名 = HMAC-SHA256("账号|到期", LIC_SECRET) 的前 16 位 hex            |
+//+------------------------------------------------------------------+
+bool IsAllDigits(const string s)
+{
+   int n = StringLen(s);
+   if(n == 0) return false;
+   for(int i = 0; i < n; i++)
+   {
+      ushort c = StringGetCharacter(s, i);
+      if(c < '0' || c > '9') return false;
+   }
+   return true;
+}
+
+bool IsHex16(const string s)
+{
+   if(StringLen(s) != 16) return false;
+   for(int i = 0; i < 16; i++)
+   {
+      ushort c = StringGetCharacter(s, i);
+      bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if(!ok) return false;
+   }
+   return true;
+}
+
+// 返回：0=不是离线授权文件 1=签名无效 -1=账号不符 -2=已过期 -3=成功
+int OfflineCheck(long &acctOut, long &expOut)
+{
+   string name = MQLInfoString(MQL_PROGRAM_NAME);
+   string tok[];
+   int n = StringSplit(name, '_', tok);
+   for(int i = 0; i + 2 < n; i++)
+   {
+      if(!IsAllDigits(tok[i])) continue;
+      if(StringLen(tok[i]) < 4 || StringLen(tok[i]) > 12) continue;
+      if(!IsAllDigits(tok[i+1])) continue;
+      if(StringLen(tok[i+1]) < 9 || StringLen(tok[i+1]) > 11) continue;
+      if(!IsHex16(tok[i+2])) continue;
+
+      long acct = StringToInteger(tok[i]);
+      long exp  = StringToInteger(tok[i+1]);
+      string full = HmacSha256Hex(StringFormat("%I64d|%I64d", acct, exp), LIC_SECRET);
+      string want = StringSubstr(full, 0, 16);
+      string got  = tok[i+2];
+      StringToLower(got);
+      acctOut = acct;
+      expOut  = exp;
+      if(want != got) return 1;
+      if(acct != g_acct) return -1;
+      long now = MathMax((long)TimeCurrent(), (long)TimeLocal());
+      if(exp != 0 && now > exp) return -2;
+      return -3;
+   }
+   return 0;
+}
+
+//+------------------------------------------------------------------+
 //| 授权缓存（带校验，改文件会失效）                                      |
 //+------------------------------------------------------------------+
 void CacheSave()
@@ -296,6 +418,33 @@ bool LicenseInit()
    g_machine = MachineCode();
    PrintFormat("设备码 %s", g_machine);
 
+   // —— 1) 离线授权：文件名带签名，不需要联网、不需要白名单 ——
+   long lAcct = 0, lExp = 0;
+   int lr = OfflineCheck(lAcct, lExp);
+   if(lr == -3)
+   {
+      long now = MathMax((long)TimeCurrent(), (long)TimeLocal());
+      g_offline = true;
+      g_token   = "";
+      g_expire  = lExp;
+      g_days    = (lExp == 0) ? 9999 : (int)((lExp - now) / 86400);
+      g_plan    = "离线授权";
+      g_lastOk  = now;
+      g_licsrc  = "文件名";
+      PrintFormat("✓ 离线授权通过｜账号 %I64d｜%s｜剩余 %d 天｜无需联网/无需白名单",
+                  lAcct, (lExp == 0 ? "永久" : TimeToString((datetime)lExp, TIME_DATE)), g_days);
+      return true;
+   }
+   if(lr != 0)
+   {
+      if(lr == 1)       Print("✗ 离线授权签名不对：文件名被改过，请重新下载（不要重命名文件）");
+      else if(lr == -1) PrintFormat("✗ 离线授权绑定账号 %I64d，当前账号 %I64d", lAcct, g_acct);
+      else if(lr == -2) PrintFormat("✗ 离线授权已过期（%s）", TimeToString((datetime)lExp, TIME_DATE));
+      g_licsrc = "文件名(无效)";
+      return false;
+   }
+
+   // —— 2) 联网授权（卡密 / 按账号） ——
    if(LicenseActivate()) return true;
 
    if(CacheLoad())

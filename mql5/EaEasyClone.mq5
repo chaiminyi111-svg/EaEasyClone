@@ -56,7 +56,7 @@ long   g_lastOk  = 0;       // 上次心跳成功(本地时间)
 long   g_acct    = 0;
 string g_machine = "";      // 设备码
 int    g_levels  = 38;      // 实际层数
-string PFX       = "EEC_";
+string PFX       = "EAE_";
 bool   g_offline = false;    // 离线授权（文件名携带签名）
 string g_licsrc  = "";       // 授权来源说明
 
@@ -68,6 +68,7 @@ bool   g_paused  = false;   // 暂停 EA
 bool   g_armed   = false;   // 一键平仓已上膛
 long   g_armUntil= 0;       // 上膛失效时间
 int    g_today   = 0;       // 今日开仓单数
+double g_todayProfit = 0.0;  // 今日已平仓盈亏
 long   g_dayStamp= 0;
 int    g_slow    = 0;       // 低频刷新计数
 
@@ -946,26 +947,52 @@ void ManageGrid()
 void CalcToday()
 {
    long dayStart = (long)TimeCurrent() - ((long)TimeCurrent() % 86400);
-   if(g_dayStamp != dayStart) { g_dayStamp = dayStart; g_today = 0; }
+   if(g_dayStamp != dayStart) { g_dayStamp = dayStart; g_today = 0; g_todayProfit = 0; }
    if(!HistorySelect((datetime)dayStart, TimeCurrent())) return;
    int total = HistoryDealsTotal();
    int cnt = 0;
+   double pnl = 0.0;
    for(int i = 0; i < total; i++)
    {
       ulong tk = HistoryDealGetTicket(i);
       if(tk == 0) continue;
       if(HistoryDealGetString(tk, DEAL_SYMBOL) != _Symbol) continue;
-      if(HistoryDealGetInteger(tk, DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
       if(!IsEaCmt(HistoryDealGetString(tk, DEAL_COMMENT))) continue;
-      cnt++;
+      if(HistoryDealGetInteger(tk, DEAL_ENTRY) == DEAL_ENTRY_IN) cnt++;
+      pnl += HistoryDealGetDouble(tk, DEAL_PROFIT)
+           + HistoryDealGetDouble(tk, DEAL_SWAP)
+           + HistoryDealGetDouble(tk, DEAL_COMMISSION);
    }
    g_today = cnt;
+   g_todayProfit = pnl;
 }
 
 //+------------------------------------------------------------------+
 //| 面板                                                                |
 //+------------------------------------------------------------------+
-void Lbl(const string name, int x, int y, const string text, color c, int size = 9)
+void Rct(const string name, int x, int y, int w, int h, color bg)
+{
+   string obj = PFX + name;
+   if(ObjectFind(0, obj) < 0)
+   {
+      ObjectCreate(0, obj, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
+      ObjectSetInteger(0, obj, OBJPROP_XSIZE, w);
+      ObjectSetInteger(0, obj, OBJPROP_YSIZE, h);
+      ObjectSetInteger(0, obj, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, obj, OBJPROP_COLOR, bg);
+      ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
+      ObjectSetInteger(0, obj, OBJPROP_BACK, false);
+      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, obj, OBJPROP_ZORDER, 0);
+   }
+   ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
+}
+
+void LblA(const string name, int x, int y, ENUM_ANCHOR_POINT anchor,
+          color c, int size, const string text = "")
 {
    string obj = PFX + name;
    if(ObjectFind(0, obj) < 0)
@@ -977,12 +1004,16 @@ void Lbl(const string name, int x, int y, const string text, color c, int size =
       ObjectSetString(0, obj, OBJPROP_FONT, "Microsoft YaHei");
       ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, size);
       ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, obj, OBJPROP_BACK, false);
+      ObjectSetInteger(0, obj, OBJPROP_ZORDER, 1);
    }
-   ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, obj, OBJPROP_ANCHOR, anchor);
    ObjectSetInteger(0, obj, OBJPROP_COLOR, c);
+   ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, size);
+   ObjectSetString(0, obj, OBJPROP_TEXT, text);
 }
 
-void Btn(const string name, int x, int y, int w, int h, const string text, color bg, color fg)
+void Btn(const string name, int x, int y, int w, int h, color bg, color fg)
 {
    string obj = PFX + name;
    if(ObjectFind(0, obj) < 0)
@@ -996,10 +1027,17 @@ void Btn(const string name, int x, int y, int w, int h, const string text, color
       ObjectSetString(0, obj, OBJPROP_FONT, "Microsoft YaHei");
       ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 9);
       ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, obj, OBJPROP_ZORDER, 2);
    }
-   ObjectSetString(0, obj, OBJPROP_TEXT, text);
    ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
    ObjectSetInteger(0, obj, OBJPROP_COLOR, fg);
+}
+
+void SetTxt(const string name, const string text, color c)
+{
+   string obj = PFX + name;
+   ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, obj, OBJPROP_COLOR, c);
 }
 
 void PanelUpdate()
@@ -1010,33 +1048,141 @@ void PanelUpdate()
    double pfBuy  = SumProfit(buys);
    double pfSell = SumProfit(sells);
    double pfAll  = pfBuy + pfSell;
+   double lotsBuy = SumLot(buys), lotsSell = SumLot(sells);
+   double avgBuy  = WeightedAvg(buys), avgSell = WeightedAvg(sells);
+   double lotsAll = lotsBuy + lotsSell;
+   double avgAll  = (lotsAll > 0 ? (avgBuy * lotsBuy + avgSell * lotsSell) / lotsAll : 0.0);
 
-   color cAuth = g_auth ? clrLime : clrTomato;
-   string sAuth = g_auth
-                  ? StringFormat("%s · 余%d天", _Symbol, g_days)
-                  : "授权无效 ｜ 只显示面板，不会下单";
+   // ---- 静态布局（原版 63 对象）----
+   Rct("bg",     13, 21, 332, 258, (color)4535598);
+   Rct("card",   14, 22, 330, 256, (color)2760475);
+   Rct("pbge",   13, 287, 332, 126, (color)4535598);
+   Rct("pbg",    14, 288, 330, 124, (color)3680291);
+   Rct("phd",    14, 288, 330, 22, (color)2960790);
+   Rct("psl",    14, 310, 330, 20, (color)3680291);
+   Rct("hdr",    14, 22, 330, 30, (color)16155195);
+   Rct("hdrac",  14, 49, 330, 3, (color)15820387);
+   Rct("strip",  14, 52, 330, 26, (color)3680291);
+   Rct("th",     14, 78, 330, 20, (color)3286047);
+   Rct("lrow",   14, 98, 330, 24, (color)2169641);
+   Rct("lac",    14, 98, 3, 24, (color)6176756);
+   Rct("srow",   14, 122, 330, 24, (color)3155224);
+   Rct("sac",    14, 122, 3, 24, (color)16301368);
+   Rct("trow",   14, 146, 330, 26, (color)3483425);
+   Rct("drow",   14, 172, 330, 24, (color)3680291);
+   Rct("barbg",  26, 214, 306, 8, (color)4469290);
+   Rct("barfg",  26, 214, 2, 8, (color)10081076);
 
-   Lbl("title", 12, 14, "EaEasy v2.0 ｜ 双向网格", clrWhite, 11);
-   Lbl("auth",  12, 40, sAuth, cAuth, 10);
-   Lbl("acct",  12, 62, StringFormat("权益 %s   可用 %s",
-                                     DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
-                                     DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2)), clrSilver, 9);
-   Lbl("grid",  12, 82, StringFormat("%s · 间距 %.2f ｜ 多 %d/%d ｜ 空 %d/%d ｜ 今日 %d 单",
-                                     _Symbol, 加单间距, g_cntBuy, 最大层数, g_cntSell, 最大层数, g_today), clrSilver, 9);
+   LblA("ptt",   24, 291, ANCHOR_LEFT_UPPER,  (color)16777215, 9);
+   LblA("pst",  334, 291, ANCHOR_RIGHT_UPPER, (color)13487615, 9);
+   LblA("title", 26, 30, ANCHOR_LEFT_UPPER,  (color)16777215, 9);
+   LblA("gap",  110, 29, ANCHOR_LEFT_UPPER,  (color)3984895, 10);
+   LblA("sym",  332, 31, ANCHOR_RIGHT_UPPER, (color)16706267, 8);
+   LblA("dot",   26, 58, ANCHOR_LEFT_UPPER,  (color)10081076, 9);
+   LblA("state", 40, 59, ANCHOR_LEFT_UPPER,  (color)15788258, 9);
+   LblA("info", 332, 60, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("th0",   28, 82, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("th1",  114, 82, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("th2",  196, 82, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("th3",  256, 82, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("th4",  332, 82, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("l0",    28, 104, ANCHOR_LEFT_UPPER,  (color)15788258, 9);
+   LblA("l1",   114, 104, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("l2",   196, 104, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("l3",   256, 104, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("l4",   332, 104, ANCHOR_RIGHT_UPPER, (color)7434744, 9);
+   LblA("s0",    28, 128, ANCHOR_LEFT_UPPER,  (color)15788258, 9);
+   LblA("s1",   114, 128, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("s2",   196, 128, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("s3",   256, 128, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("s4",   332, 128, ANCHOR_RIGHT_UPPER, (color)7434744, 9);
+   LblA("t0",    28, 153, ANCHOR_LEFT_UPPER,  (color)15788258, 9);
+   LblA("t1",   114, 153, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("t2",   196, 153, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("t3",   256, 153, ANCHOR_RIGHT_UPPER, (color)15788258, 9);
+   LblA("t4",   332, 153, ANCHOR_RIGHT_UPPER, (color)7434744, 9);
+   LblA("d0",    28, 178, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("d1",   259, 178, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("d2",   332, 177, ANCHOR_RIGHT_UPPER, (color)10081076, 9);
+   LblA("barl",  26, 200, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("barr", 332, 200, ANCHOR_RIGHT_UPPER, (color)12100500, 8);
+   LblA("f1",    26, 260, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("f2",   332, 260, ANCHOR_RIGHT_UPPER, (color)7434744, 8);
+   LblA("ps1",   24, 314, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("ps2",  334, 314, ANCHOR_RIGHT_UPPER, (color)7434744, 9);
+   LblA("p1",    24, 332, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("p2",    24, 348, ANCHOR_LEFT_UPPER,  (color)15788258, 8);
+   LblA("p3",    24, 364, ANCHOR_LEFT_UPPER,  (color)7434744, 8);
+   LblA("p4",    24, 382, ANCHOR_LEFT_UPPER,  (color)12100500, 8);
+   LblA("p5",    24, 398, ANCHOR_LEFT_UPPER,  (color)7434744, 8);
+
+   Btn("benable",  26, 226, 98, 28, (color)8501520, (color)16777215);
+   Btn("bclose",  130, 226, 98, 28, (color)4474095, (color)16777215);
+   Btn("bconfirm",234, 226, 98, 28, (color)3680291, (color)12100500);
+
+   // ---- 动态文字 ----
    string sSL = (启用金额止损 && 止损金额 > 0) ? DoubleToString(止损金额, 2) : "关";
-   Lbl("sl",    12, 102, 启用配对
-                          ? StringFormat("层 %d/%d · 止损%s · 配对%d",
-                                         g_cntBuy + g_cntSell, 最大层数 * 2, sSL, g_pairRounds)
-                          : StringFormat("层 %d/%d · 止损%s",
-                                         g_cntBuy + g_cntSell, 最大层数 * 2, sSL), clrGray, 9);
-   Lbl("fl",    12, 122, StringFormat("浮亏 %.2f", pfAll), clrGray, 9);
-   Lbl("sw",    12, 142, 启用配对 ? "● 已开启" : "● 已关闭", clrGray, 9);
-   Lbl("pair",  12, 162, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
-                                      配对启动档, 配对触发, g_pairRounds), clrGray, 9);
+   string sAuth = g_auth ? StringFormat("%s · 余%d天", _Symbol, g_days)
+                         : "授权无效 ｜ 只显示面板，不会下单";
 
-   // 保护单状态行（原版实证：保护单 = 顺向组里最盈的那一笔，价距口径）
-   string sBuy = "", sSell = "";
-   string sWorstBuy = "", sWorstSell = "";
+   SetTxt("title", "EaEasy v2.0", (color)16777215);
+   SetTxt("gap",   StringFormat("· 间距 %.2f", 加单间距), (color)3984895);
+   SetTxt("sym",   sAuth, (color)16706267);
+   SetTxt("dot",   g_paused ? "●" : "●", g_paused ? (color)7434744 : (color)10081076);
+   SetTxt("state", g_paused ? "已暂停" : "运行中", (color)15788258);
+   SetTxt("info",  启用配对
+                   ? StringFormat("层 %d/%d · 止损%s · 配对%d", g_cntBuy + g_cntSell, 最大层数 * 2, sSL, g_pairRounds)
+                   : StringFormat("层 %d/%d · 止损%s", g_cntBuy + g_cntSell, 最大层数 * 2, sSL), (color)12100500);
+
+   SetTxt("th0", "方向", (color)12100500);
+   SetTxt("th1", "手数", (color)12100500);
+   SetTxt("th2", "持仓均价", (color)12100500);
+   SetTxt("th3", "单次", (color)12100500);
+   SetTxt("th4", "盈亏", (color)12100500);
+
+   SetTxt("l0", "多", (color)15788258);
+   SetTxt("l1", DoubleToString(lotsBuy, 2), (color)15788258);
+   SetTxt("l2", DoubleToString(avgBuy, 2), (color)15788258);
+   SetTxt("l3", IntegerToString(g_cntBuy), (color)15788258);
+   SetTxt("l4", DoubleToString(pfBuy, 2), pfBuy >= 0 ? (color)10081076 : (color)7434744);
+
+   SetTxt("s0", "空", (color)15788258);
+   SetTxt("s1", DoubleToString(lotsSell, 2), (color)15788258);
+   SetTxt("s2", DoubleToString(avgSell, 2), (color)15788258);
+   SetTxt("s3", IntegerToString(g_cntSell), (color)15788258);
+   SetTxt("s4", DoubleToString(pfSell, 2), pfSell >= 0 ? (color)10081076 : (color)7434744);
+
+   SetTxt("t0", "总", (color)15788258);
+   SetTxt("t1", DoubleToString(lotsAll, 2), (color)15788258);
+   SetTxt("t2", DoubleToString(avgAll, 2), (color)15788258);
+   SetTxt("t3", IntegerToString(g_cntBuy + g_cntSell), (color)15788258);
+   SetTxt("t4", DoubleToString(pfAll, 2), pfAll >= 0 ? (color)10081076 : (color)7434744);
+
+   SetTxt("d0", "今日收益", (color)12100500);
+   SetTxt("d1", StringFormat("今日 %d 单", g_today), (color)12100500);
+   SetTxt("d2", StringFormat("%+.2f", g_todayProfit), g_todayProfit >= 0 ? (color)10081076 : (color)7434744);
+
+   double absPf = MathAbs(pfAll);
+   SetTxt("barl", "浮亏占用", (color)12100500);
+   SetTxt("barr", StringFormat("%.2f / %s", absPf, sSL), (color)12100500);
+   ObjectSetInteger(0, PFX + "barfg", OBJPROP_XSIZE,
+                    (int)MathMax(2.0, MathMin(306.0, 306.0 * absPf / (止损金额 > 0 ? 止损金额 : 1.0))));
+
+   SetTxt("f1", StringFormat("权益 %s   可用 %s",
+                              DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
+                              DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2)), (color)12100500);
+   SetTxt("f2", StringFormat("浮亏 %.2f", pfAll), pfAll >= 0 ? (color)10081076 : (color)7434744);
+
+   SetTxt("ps1", "层数止损", (color)12100500);
+   SetTxt("ps2", 启用层数止损 ? "开启" : "关闭", 启用层数止损 ? (color)10081076 : (color)7434744);
+
+   // 配对区
+   SetTxt("ptt", "同向配对", (color)16777215);
+   SetTxt("pst", 启用配对 ? "● 已开启" : "● 已关闭", 启用配对 ? (color)10081076 : (color)13487615);
+   SetTxt("p1", StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
+                             配对启动档, 配对触发, g_pairRounds), (color)12100500);
+
+   string sBuy = "", sSell = "", sWorstBuy = "", sWorstSell = "";
    if(ArraySize(buys) > 0)
    {
       int pi = BestProtectIdx(true, buys);
@@ -1044,7 +1190,6 @@ void PanelUpdate()
       double pf  = cur - buys[pi].px;
       sBuy = StringFormat("多 保护 %.2f手@%.2f 还差 %.2f", buys[pi].lot, buys[pi].px,
                           MathMax(0.0, 配对触发 - pf));
-      // 对侧（空）最亏的一笔 + 保护浮盈
       if(ArraySize(sells) > 0)
       {
          int wi = 0;
@@ -1070,26 +1215,27 @@ void PanelUpdate()
    }
    if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, 配对启动档);
    if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, 配对启动档);
-   Lbl("pb",  12, 182, sBuy,  clrKhaki, 9);
-   Lbl("wbuy",12, 198, sWorstBuy, clrKhaki, 9);
-   Lbl("ps",  12, 214, sSell, clrKhaki, 9);
-   Lbl("wsell",12, 230, sWorstSell, clrKhaki, 9);
 
-   Lbl("state", 12, 250, StringFormat("多 %.2f ｜ 空 %.2f", pfBuy, pfSell), clrSilver, 9);
+   SetTxt("p2", sBuy, (color)15788258);
+   SetTxt("p3", sWorstBuy == "" ? "Label" : sWorstBuy, (color)7434744);
+   SetTxt("p4", sSell, (color)12100500);
+   SetTxt("p5", sWorstSell == "" ? "Label" : sWorstSell, (color)7434744);
 
-   // 按钮：一键平仓 / 确认 / 暂停
-   Btn("btn_close", 12, 274, 118, 26, "一键平仓", clrFireBrick, clrWhite);
+   // 按钮文字
+   ObjectSetString(0, PFX + "benable", OBJPROP_TEXT, g_paused ? "开始 EA" : "暂停 EA");
+   ObjectSetString(0, PFX + "bclose", OBJPROP_TEXT, "一键平仓");
    if(g_armed)
    {
       int left = (int)(g_armUntil - (long)TimeCurrent());
       if(left < 0) left = 0;
-      Btn("btn_confirm", 138, 274, 96, 26, StringFormat("确认 %d", left), clrCrimson, clrWhite);
+      ObjectSetString(0, PFX + "bconfirm", OBJPROP_TEXT, StringFormat("确认 %d", left));
+      ObjectSetInteger(0, PFX + "bconfirm", OBJPROP_BGCOLOR, (color)4474095);
    }
-   else if(ObjectFind(0, PFX + "btn_confirm") >= 0)
-      ObjectDelete(0, PFX + "btn_confirm");
-
-   Btn("btn_pause", 12, 306, 118, 26, g_paused ? "开始 EA" : "暂停 EA",
-       g_paused ? clrSeaGreen : clrDimGray, clrWhite);
+   else
+   {
+      ObjectSetString(0, PFX + "bconfirm", OBJPROP_TEXT, "确认平仓");
+      ObjectSetInteger(0, PFX + "bconfirm", OBJPROP_BGCOLOR, (color)3680291);
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -1136,17 +1282,17 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 {
    if(id != CHARTEVENT_OBJECT_CLICK) return;
 
-   if(sparam == PFX + "btn_close")
+   if(sparam == PFX + "bclose")
    {
       ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
       ArmClose();
    }
-   else if(sparam == PFX + "btn_confirm")
+   else if(sparam == PFX + "bconfirm")
    {
       ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
       ConfirmClose();
    }
-   else if(sparam == PFX + "btn_pause")
+   else if(sparam == PFX + "benable")
    {
       ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
       g_paused = !g_paused;

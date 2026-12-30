@@ -722,24 +722,12 @@ void ManageGroupTP()
 }
 
 //+------------------------------------------------------------------+
-//| 同向配对：顺向（盈利侧）开保护单，用保护单浮盈带走对侧最亏的单          |
+//| 同向配对（原版实证 2026-12-31 04:37，见 docs/实盘验证记录.md §5.11）  |
+//|   门 1: 档数 = int(|p1 - ref| / 加单间距) + 1  >= 配对启动档          |
+//|   门 2: |现价 - ref| >= 配对触发（价距口径，非浮盈）                 |
+//|   保护单 = 顺向（盈利侧）组里最盈的那一笔（多→开仓价最低，空→最高）|
+//|   每轮平 2 笔: 保护单 + 对侧浮亏最大的一笔；（浮盈+浮亏）必须 > 0     |
 //+------------------------------------------------------------------+
-void OpenProtect(bool isBuy)
-{
-   double lot = 保护单手数;
-   double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
-   double mn   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
-   if(step <= 0) step = 0.01;
-   lot = MathFloor(lot / step + 1e-9) * step;
-   if(lot < mn) lot = mn;
-
-   double px = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   bool ok = isBuy ? g_trade.Buy(lot, _Symbol, 0.0, 0.0, 0.0, "保护多")
-                   : g_trade.Sell(lot, _Symbol, 0.0, 0.0, 0.0, "保护空");
-   if(ok) PrintFormat("★ 保护单 %s %.2f 手 @%.2f", isBuy ? "多" : "空", lot, px);
-   else   PrintFormat("保护单失败 %d %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-}
-
 void SortByProfitAsc(PosInfo &arr[])
 {
    int n = ArraySize(arr);
@@ -751,51 +739,64 @@ void SortByProfitAsc(PosInfo &arr[])
          }
 }
 
+// 顺向最盈的那一笔（多→开仓价最低；空→开仓价最高）
+int BestProtectIdx(bool isBuy, PosInfo &mine[])
+{
+   int idx = -1;
+   for(int i = 0; i < ArraySize(mine); i++)
+   {
+      if(idx < 0) { idx = i; continue; }
+      bool better = isBuy ? (mine[i].px < mine[idx].px) : (mine[i].px > mine[idx].px);
+      if(better) idx = i;
+   }
+   return idx;
+}
+
 void TryPair(bool isBuy, PosInfo &mine[], PosInfo &other[])
 {
    int nm = ArraySize(mine);
-   if(nm < 配对启动档) return;
+   if(nm < 2) return;
 
-   string pcmt = isBuy ? "保护多" : "保护空";
-   int pi = -1;
-   for(int i = 0; i < nm; i++) if(mine[i].cmt == pcmt) { pi = i; break; }
+   // —— 门 1：档数（价距反推） ——
+   double p1 = isBuy ? LowPrice(mine) : HighPrice(mine);      // 第1档
+   double ref = isBuy ? HighPrice(mine) : LowPrice(mine);     // 最新档（最远）
+   if(p1 <= 0 || ref <= 0) return;
+   if(加单间距 <= 0) return;
+   int tiers = (int)(MathAbs(p1 - ref) / 加单间距) + 1;
+   if(tiers < 配对启动档) return;
 
-   if(pi < 0) { OpenProtect(isBuy); return; }
+   // —— 门 2：价距（|现价 - ref| >= 配对触发） ——
+   double cur = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_BID) : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double gap = MathAbs(cur - ref);
+   if(gap < 配对触发) return;
 
-   double pf = mine[pi].profit;
+   // —— 保护单 = 顺向最盈那一笔 ——
+   int pi = BestProtectIdx(isBuy, mine);
+   if(pi < 0) return;
+   double pf = isBuy ? (cur - mine[pi].px) : (mine[pi].px - cur);   // 价距口径
    if(pf < 配对触发) return;
 
-   // 对侧按浮亏从大到小
+   // —— 对侧最亏的一笔 ——
    PosInfo cand[];
    ArrayResize(cand, 0);
    for(int i = 0; i < ArraySize(other); i++)
    {
-      if(other[i].cmt == "保护多" || other[i].cmt == "保护空") continue;
       int n = ArraySize(cand); ArrayResize(cand, n + 1); cand[n] = other[i];
    }
    if(ArraySize(cand) == 0) return;
    SortByProfitAsc(cand);
 
-   double cur = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_BID) : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double loss = 0, maxDist = 0;
-   int cnt = 0;
-   for(int i = 0; i < ArraySize(cand); i++)
-   {
-      if(pf + loss + cand[i].profit <= 0) break;      // 净额必须为正
-      loss += cand[i].profit;
-      double d = MathAbs(cand[i].px - cur);
-      if(d > maxDist) maxDist = d;
-      cnt++;
-   }
-   if(cnt == 0) return;
+   double loss = cand[0].profit;
+   if(pf + loss <= 0) return;                                  // 净额必须为正
 
-   for(int i = 0; i < cnt; i++) g_trade.PositionClose(cand[i].tk);
-   g_trade.PositionClose(mine[pi].tk);
+   g_trade.PositionClose(cand[0].tk);                           // 对侧最亏
+   g_trade.PositionClose(mine[pi].tk);                          // 保护单自己
 
    g_pairRounds++;
-   int left = ArraySize(cand) - cnt;
-   PrintFormat("★ 同向配对｜%s 第%d轮｜顺向 %.2f｜保护单浮盈 %+.2f｜带走 %d 笔(最远%.1f美元,亏%.2f)｜净 %+.2f｜剩 %d 单",
-               isBuy ? "多" : "空", g_pairRounds, mine[pi].lot, pf, cnt, maxDist, loss, pf + loss, left);
+   double maxDist = MathAbs(cand[0].px - cur);
+
+   PrintFormat("★ 同向配对｜%s 第%d轮｜顺向 %.2f｜保护单浮盈 %+.2f｜带走 1 笔(最远%.1f美元,亏%.2f)｜净 %+.2f｜剩 %d 单",
+               isBuy ? "多" : "空", g_pairRounds, pf, pf, maxDist, loss, pf + loss, ArraySize(cand) - 1);
 }
 
 void ManagePair()
@@ -1011,16 +1012,24 @@ void PanelUpdate()
    Lbl("pair",  12, 122, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
                                       配对启动档, 配对触发, g_pairRounds), clrGray, 9);
 
-   // 保护单状态行
+   // 保护单状态行（原版实证：保护单 = 顺向组里最盈的那一笔，价距口径）
    string sBuy = "", sSell = "";
-   for(int i = 0; i < ArraySize(buys); i++)
-      if(buys[i].cmt == "保护多")
-         sBuy = StringFormat("多 保护 %.2f手@%.2f 还差 %.2f", buys[i].lot, buys[i].px,
-                             MathMax(0.0, 配对触发 - buys[i].profit));
-   for(int i = 0; i < ArraySize(sells); i++)
-      if(sells[i].cmt == "保护空")
-         sSell = StringFormat("空 保护 %.2f手@%.2f 还差 %.2f", sells[i].lot, sells[i].px,
-                              MathMax(0.0, 配对触发 - sells[i].profit));
+   if(ArraySize(buys) > 0)
+   {
+      int pi = BestProtectIdx(true, buys);
+      double cur = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      double pf  = cur - buys[pi].px;
+      sBuy = StringFormat("多 保护 %.2f手@%.2f 还差 %.2f", buys[pi].lot, buys[pi].px,
+                          MathMax(0.0, 配对触发 - pf));
+   }
+   if(ArraySize(sells) > 0)
+   {
+      int pi = BestProtectIdx(false, sells);
+      double cur = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double pf  = sells[pi].px - cur;
+      sSell = StringFormat("空 保护 %.2f手@%.2f 还差 %.2f", sells[pi].lot, sells[pi].px,
+                           MathMax(0.0, 配对触发 - pf));
+   }
    if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, 配对启动档);
    if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, 配对启动档);
    Lbl("pb", 12, 142, sBuy,  clrKhaki, 9);

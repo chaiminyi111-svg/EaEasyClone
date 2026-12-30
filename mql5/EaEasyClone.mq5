@@ -1013,27 +1013,25 @@ void PanelUpdate()
 
    color cAuth = g_auth ? clrLime : clrTomato;
    string sAuth = g_auth
-                  ? StringFormat("授权有效 ｜ %s ｜ 余 %d 天", g_plan, g_days)
+                  ? StringFormat("%s · 余%d天", _Symbol, g_days)
                   : "授权无效 ｜ 只显示面板，不会下单";
 
    Lbl("title", 12, 14, "EaEasy v2.0 ｜ 双向网格", clrWhite, 11);
    Lbl("auth",  12, 40, sAuth, cAuth, 10);
-   Lbl("acct",  12, 62, StringFormat("账户 %I64d ｜ 权益 %s ｜ 可用 %s",
-                                     g_acct,
+   Lbl("acct",  12, 62, StringFormat("权益 %s   可用 %s",
                                      DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
                                      DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2)), clrSilver, 9);
    Lbl("grid",  12, 82, StringFormat("%s · 间距 %.2f ｜ 多 %d/%d ｜ 空 %d/%d ｜ 今日 %d 单",
                                      _Symbol, 加单间距, g_cntBuy, 最大层数, g_cntSell, 最大层数, g_today), clrSilver, 9);
+   string sSL = (启用金额止损 && 止损金额 > 0) ? DoubleToString(止损金额, 2) : "关";
    Lbl("sl",    12, 102, 启用配对
                           ? StringFormat("层 %d/%d · 止损%s · 配对%d",
-                                         g_cntBuy + g_cntSell, 最大层数 * 2,
-                                         (启用金额止损 && 止损金额 > 0 ? DoubleToString(止损金额, 2) : "关"),
-                                         g_pairRounds)
+                                         g_cntBuy + g_cntSell, 最大层数 * 2, sSL, g_pairRounds)
                           : StringFormat("层 %d/%d · 止损%s",
-                                         g_cntBuy + g_cntSell, 最大层数 * 2,
-                                         (启用金额止损 && 止损金额 > 0 ? DoubleToString(止损金额, 2) : "关")), clrGray, 9);
+                                         g_cntBuy + g_cntSell, 最大层数 * 2, sSL), clrGray, 9);
    Lbl("fl",    12, 122, StringFormat("浮亏 %.2f", pfAll), clrGray, 9);
-   Lbl("pair",  12, 142, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
+   Lbl("sw",    12, 142, 启用配对 ? "● 已开启" : "● 已关闭", clrGray, 9);
+   Lbl("pair",  12, 162, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
                                       配对启动档, 配对触发, g_pairRounds), clrGray, 9);
 
    // 保护单状态行（原版实证：保护单 = 顺向组里最盈的那一笔，价距口径）
@@ -1072,25 +1070,25 @@ void PanelUpdate()
    }
    if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, 配对启动档);
    if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, 配对启动档);
-   Lbl("pb",  12, 162, sBuy,  clrKhaki, 9);
-   Lbl("wbuy",12, 178, sWorstBuy, clrKhaki, 9);
-   Lbl("ps",  12, 194, sSell, clrKhaki, 9);
-   Lbl("wsell",12, 210, sWorstSell, clrKhaki, 9);
+   Lbl("pb",  12, 182, sBuy,  clrKhaki, 9);
+   Lbl("wbuy",12, 198, sWorstBuy, clrKhaki, 9);
+   Lbl("ps",  12, 214, sSell, clrKhaki, 9);
+   Lbl("wsell",12, 230, sWorstSell, clrKhaki, 9);
 
-   Lbl("state", 12, 230, StringFormat("多 %.2f ｜ 空 %.2f", pfBuy, pfSell), clrSilver, 9);
+   Lbl("state", 12, 250, StringFormat("多 %.2f ｜ 空 %.2f", pfBuy, pfSell), clrSilver, 9);
 
    // 按钮：一键平仓 / 确认 / 暂停
-   Btn("btn_close", 12, 254, 118, 26, "一键平仓", clrFireBrick, clrWhite);
+   Btn("btn_close", 12, 274, 118, 26, "一键平仓", clrFireBrick, clrWhite);
    if(g_armed)
    {
       int left = (int)(g_armUntil - (long)TimeCurrent());
       if(left < 0) left = 0;
-      Btn("btn_confirm", 138, 254, 96, 26, StringFormat("确认 %d", left), clrCrimson, clrWhite);
+      Btn("btn_confirm", 138, 274, 96, 26, StringFormat("确认 %d", left), clrCrimson, clrWhite);
    }
    else if(ObjectFind(0, PFX + "btn_confirm") >= 0)
       ObjectDelete(0, PFX + "btn_confirm");
 
-   Btn("btn_pause", 12, 286, 118, 26, g_paused ? "开始 EA" : "暂停 EA",
+   Btn("btn_pause", 12, 306, 118, 26, g_paused ? "开始 EA" : "暂停 EA",
        g_paused ? clrSeaGreen : clrDimGray, clrWhite);
 }
 
@@ -1179,9 +1177,9 @@ int OnInit()
    }
    Print("✓ 账户为【对冲模式 Hedging】｜双向网格正常");
 
-   PrintFormat("账户 %I64d｜余额 %.2f｜杠杆 1:%I64d｜点差 %d 点",
+   PrintFormat("账户 %I64d｜余额 %.2f｜杠杆 1:%d｜点差 %d 点",
                AccountInfoInteger(ACCOUNT_LOGIN), AccountInfoDouble(ACCOUNT_BALANCE),
-               AccountInfoInteger(ACCOUNT_LEVERAGE),
+               (int)AccountInfoInteger(ACCOUNT_LEVERAGE),
                (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD));
    PrintFormat("品种 %s｜最小手 %.2f｜手数步长 %.2f｜止损距离 %d 点",
                _Symbol, SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN),

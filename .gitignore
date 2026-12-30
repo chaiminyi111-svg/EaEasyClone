@@ -12,4 +12,4 @@ docs/__pycache__/
 # 原版 EX5 的内存镜像 / 反汇编（含原版商业代码，不入库）
 docs/原版内存_code.asm
 docs/原版内存_code_14000.bin
-docs/原版内存_data_c000.bin
+docs/原版内存_data_c000.bindocs/t_*.db

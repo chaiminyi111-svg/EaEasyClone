@@ -417,14 +417,22 @@ double WeightedAvg(PosInfo &arr[])
 double LowPrice(PosInfo &arr[])
 {
    double v = 0;
-   for(int i = 0; i < ArraySize(arr); i++) if(v == 0 || arr[i].px < v) v = arr[i].px;
+   for(int i = 0; i < ArraySize(arr); i++)
+   {
+      if(arr[i].cmt == "保护多" || arr[i].cmt == "保护空") continue;   // 保护单不参与加仓参照价
+      if(v == 0 || arr[i].px < v) v = arr[i].px;
+   }
    return v;
 }
 
 double HighPrice(PosInfo &arr[])
 {
    double v = 0;
-   for(int i = 0; i < ArraySize(arr); i++) if(v == 0 || arr[i].px > v) v = arr[i].px;
+   for(int i = 0; i < ArraySize(arr); i++)
+   {
+      if(arr[i].cmt == "保护多" || arr[i].cmt == "保护空") continue;   // 保护单不参与加仓参照价
+      if(v == 0 || arr[i].px > v) v = arr[i].px;
+   }
    return v;
 }
 

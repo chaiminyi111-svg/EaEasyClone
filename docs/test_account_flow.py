@@ -5,12 +5,12 @@ import os, sys, json, time, subprocess, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRV = os.path.join(HERE, "..", "server")
 sys.path.insert(0, SRV)
-os.environ["EAEASY_DB"] = os.path.join(HERE, "t_acc.db")
-os.environ["EAEASY_PORT"] = "8021"
-os.environ["EAEASY_HOST"] = "127.0.0.1"
+os.environ["AILIS_DB"] = os.path.join(HERE, "t_acc.db")
+os.environ["AILIS_PORT"] = "8021"
+os.environ["AILIS_HOST"] = "127.0.0.1"
 
-if os.path.exists(os.environ["EAEASY_DB"]):
-    os.remove(os.environ["EAEASY_DB"])
+if os.path.exists(os.environ["AILIS_DB"]):
+    os.remove(os.environ["AILIS_DB"])
 
 import db
 db.init()

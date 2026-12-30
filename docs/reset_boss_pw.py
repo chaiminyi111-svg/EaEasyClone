@@ -1,5 +1,5 @@
 import os, sys, time
-os.environ['EAEASY_DB'] = '/opt/eaeasy/data/eaeasy.db'
+os.environ['AILIS_DB'] = '/opt/ailis/data/ailis.db'
 sys.path.insert(0, '/opt/eaeasy/server')
 import db
 

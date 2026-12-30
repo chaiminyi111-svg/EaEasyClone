@@ -1,16 +1,16 @@
 //+------------------------------------------------------------------+
-//|  EaEasyClone.mq5                                                 |
-//|  双向网格 EA v2.0 —— 商业授权版（账号绑定 + 到期日）                  |
-//|  行为对齐原版 EaEasy 2.0（内存抓取实证，见 docs/原版真实逻辑_内存抓取.md）|
+//|  ailis.mq5                                                 |
+//|  ailis 1.0 —— 双向网格 EA 商业授权版（账号绑定 + 到期日）                  |
+//|  行为对齐原版（内存抓取实证，见 docs/原版真实逻辑_内存抓取.md）|
 //+------------------------------------------------------------------+
-#property copyright "EaEasyClone"
+#property copyright "ailis"
 #property link      ""
-#property version   "2.00"
-#property description "EaEasy"
+#property version   "1.00"
+#property description "ailis"
 #property description "双向网格 + 等差数列手数阶梯 + 整组加权均价保本止盈"
 #property description "参数默认值已按原版配置好，挂上即可"
 #property description "* 默认无止损：请先设置止损金额再实盘运行"
-#property description "EaEasy v2.0（同向配对平仓 + 授权绑定账号 + 到期日）"
+#property description "ailis 1.0（同向配对平仓 + 授权绑定账号 + 到期日）"
 
 #include <Trade\Trade.mqh>
 
@@ -40,7 +40,7 @@ const double 最大点差     = 0.60;     // 最大点差
 const int    配对启动档   = 15;       // 配对启动档（原版实证）
 const double 配对触发     = 2.00;     // 配对触发金额（原版实证）
 const double 保护单手数   = 0.01;     // 保护单手数
-const int    上膛秒数     = 15;       // 一键平仓上膛秒数
+const int    上膛秒数     = 20;       // 一键平仓上膛秒数
 const int    滑点         = 30;       // 滑点(点)
 const double 手数倍数     = 1.0;      // 手数倍数
 const double 首单手数     = 0.01;     // 仅显示
@@ -56,7 +56,7 @@ long   g_lastOk  = 0;       // 上次心跳成功(本地时间)
 long   g_acct    = 0;
 string g_machine = "";      // 设备码
 int    g_levels  = 38;      // 实际层数
-string PFX       = "EAE_";
+string PFX       = "AIL_";
 bool   g_offline = false;    // 离线授权（文件名携带签名）
 string g_licsrc  = "";       // 授权来源说明
 
@@ -197,7 +197,7 @@ uint Fnv1a(const string s)
 //+------------------------------------------------------------------+
 //| 离线授权：HMAC-SHA256（MQL5 的 CryptEncode 不支持 HMAC，手写）        |
 //+------------------------------------------------------------------+
-#define LIC_SECRET "EaEasy-Offline-2026-9f3a1c7b"
+#define LIC_SECRET "ailis-Offline-2026-9f3a1c7b"
 
 string ToHexStr(const uchar &a[])
 {
@@ -256,7 +256,7 @@ string HmacSha256Hex(const string msg, const string key)
 }
 
 //+------------------------------------------------------------------+
-//| 离线授权：文件名 = EaEasyClone_<账号>_<到期时间戳>_<16位签名>.ex5        |
+//| 离线授权：文件名 = ailis_<账号>_<到期时间戳>_<16位签名>.ex5        |
 //| 签名 = HMAC-SHA256("账号|到期", LIC_SECRET) 的前 16 位 hex            |
 //+------------------------------------------------------------------+
 bool IsAllDigits(const string s)
@@ -322,7 +322,7 @@ void CacheSave()
    string line = StringFormat("%s|%I64d|%I64d|%I64d|%d|%s",
                               g_token, g_expire, g_lastOk, g_acct, g_days, g_plan);
    uint ck = Fnv1a(line + "|" + g_machine);
-   int h = FileOpen("eaeasy_lic.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
+   int h = FileOpen("ailis_lic.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(h == INVALID_HANDLE) return;
    FileWriteString(h, line + "|" + IntegerToString((int)ck) + "\n");
    FileClose(h);
@@ -330,7 +330,7 @@ void CacheSave()
 
 bool CacheLoad()
 {
-   int h = FileOpen("eaeasy_lic.txt", FILE_READ | FILE_TXT | FILE_ANSI);
+   int h = FileOpen("ailis_lic.txt", FILE_READ | FILE_TXT | FILE_ANSI);
    if(h == INVALID_HANDLE) return false;
    string line = FileReadString(h);
    FileClose(h);
@@ -354,12 +354,12 @@ bool CacheLoad()
 }
 
 //+------------------------------------------------------------------+
-//| 授权: 卡密（原版无此参数，改为从 MQL5\Files\eaeasy_key.txt 读）        |
+//| 授权: 卡密（原版无此参数，改为从 MQL5\Files\ailis_key.txt 读）        |
 //|   文件不存在/为空 → 按账号自动授权或离线文件名授权                        |
 //+------------------------------------------------------------------+
 string LicKeyFromFile()
 {
-   int h = FileOpen("eaeasy_key.txt", FILE_READ | FILE_TXT | FILE_ANSI);
+   int h = FileOpen("ailis_key.txt", FILE_READ | FILE_TXT | FILE_ANSI);
    if(h == INVALID_HANDLE) return "";
    string k = FileReadString(h);
    FileClose(h);
@@ -493,7 +493,7 @@ bool LicenseInit()
 }
 
 //+------------------------------------------------------------------+
-//| 手数阶梯：原版 EaEasy 2.0 的 38 档基础手数                          |
+//| 手数阶梯：原版 2.0 的 38 档基础手数                          |
 //| 1 档 0.01 → 38 档 2.00，合计 10.54 手（未乘倍数）                     |
 //+------------------------------------------------------------------+
 double BASE_LOTS[38] =
@@ -1125,7 +1125,7 @@ void PanelUpdate()
    string sAuth = g_auth ? StringFormat("%s · 余%d天", _Symbol, g_days)
                          : "授权无效 ｜ 只显示面板，不会下单";
 
-   SetTxt("title", "EaEasy v2.0", (color)16777215);
+   SetTxt("title", "ailis 1.0", (color)16777215);
    SetTxt("gap",   StringFormat("· 间距 %.2f", 加单间距), (color)3984895);
    SetTxt("sym",   sAuth, (color)16706267);
    SetTxt("dot",   g_paused ? "●" : "●", g_paused ? (color)7434744 : (color)10081076);
@@ -1347,7 +1347,7 @@ int OnInit()
    else
       PrintFormat("★ 授权有效｜账号 %I64d｜剩余 %d 天", g_acct, g_days);
 
-   PrintFormat("初始化完成 v2.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f",
+   PrintFormat("初始化完成 1.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f",
       g_levels, 手数倍数, 首单手数, 末档手数, 加单间距);
    if(!启用金额止损 || 止损金额 <= 0)
       Print("★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担");

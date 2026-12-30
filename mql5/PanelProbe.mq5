@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|  PanelProbe.mq5  (indicator version)                              |
-//|  一次性取证：把当前图表上 EAE_* 面板对象的全部属性打印到日志       |
+//|  一次性取证：把当前图表上 AIL_* 面板对象的全部属性打印到日志       |
 //|  指标可以和 EA 共存于同一图表，不会顶掉正在跑的原版 EA             |
 //+------------------------------------------------------------------+
 #property version   "1.00"
@@ -20,7 +20,7 @@ int OnCalculate(const int rates_total, const int prev_calculated,
    for(int i = 0; i < total; i++)
    {
       string nm = ObjectName(0, i, -1, -1);
-      if(StringFind(nm, "EAE_") != 0) continue;
+      if(StringFind(nm, "AIL_") != 0) continue;
       long typ = ObjectGetInteger(0, nm, OBJPROP_TYPE);
       long x   = ObjectGetInteger(0, nm, OBJPROP_XDISTANCE);
       long y   = ObjectGetInteger(0, nm, OBJPROP_YDISTANCE);

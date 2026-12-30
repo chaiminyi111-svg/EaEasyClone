@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-EaEasyClone 授权后台 — 纯标准库 HTTP 服务
+ailis 授权后台 — 纯标准库 HTTP 服务
   对外 API（EA 调用）:  /api/v1/activate  /api/v1/heartbeat  /api/v1/ping
   管理 API（网页调用）: /api/admin/*
   管理页面:            /admin
 启动:  python app.py            (默认 0.0.0.0:8000)
-环境变量: EAEASY_SECRET / EAEASY_HOST / EAEASY_PORT / EAEASY_ADMIN_USER / EAEASY_ADMIN_PASS / EAEASY_DB
+环境变量: AILIS_SECRET / AILIS_HOST / AILIS_PORT / AILIS_ADMIN_USER / AILIS_ADMIN_PASS / AILIS_DB
 """
 import os
 import re
@@ -26,11 +26,11 @@ from urllib.parse import urlparse, parse_qs
 import db
 import pay
 
-HOST = os.environ.get("EAEASY_HOST", "127.0.0.1")
-PORT = int(os.environ.get("EAEASY_PORT", "8000"))
+HOST = os.environ.get("AILIS_HOST", os.environ.get("EAEASY_HOST", "127.0.0.1"))
+PORT = int(os.environ.get("AILIS_PORT", os.environ.get("EAEASY_PORT", "8000")))
 
 # 离线授权签名密钥（必须与 EA 里的 LIC_SECRET 一致）
-LIC_SECRET = os.environ.get("EAEASY_LIC_SECRET", "EaEasy-Offline-2026-9f3a1c7b")
+LIC_SECRET = os.environ.get("AILIS_LIC_SECRET", os.environ.get("EAEASY_LIC_SECRET", "ailis-Offline-2026-9f3a1c7b"))
 
 
 def _lic_sig(account, exp):
@@ -49,7 +49,7 @@ def _dl_token(account):
 
 def _load_secret():
     """密钥：优先环境变量；否则本地随机生成并落盘（绝不使用硬编码默认值）"""
-    env = os.environ.get("EAEASY_SECRET", "")
+    env = os.environ.get("AILIS_SECRET", os.environ.get("EAEASY_SECRET", ""))
     if len(env) >= 16:
         return env.encode()
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret.key")
@@ -197,7 +197,7 @@ class H(BaseHTTPRequestHandler):
                              "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                              "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                              "frame-ancestors 'none'; base-uri 'none'")
-        origin = os.environ.get("EAEASY_ALLOW_ORIGIN", "")
+        origin = os.environ.get("AILIS_ALLOW_ORIGIN", os.environ.get("EAEASY_ALLOW_ORIGIN", ""))
         if origin and self.headers.get("Origin") == origin:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF")
@@ -228,7 +228,7 @@ class H(BaseHTTPRequestHandler):
     def _set_cookie(self, name, value, max_age):
         if not hasattr(self, "_extra"):
             self._extra = []
-        secure = "; Secure" if os.environ.get("EAEASY_COOKIE_SECURE", "") == "1" else ""
+        secure = "; Secure" if os.environ.get("AILIS_COOKIE_SECURE", os.environ.get("EAEASY_COOKIE_SECURE", "")) == "1" else ""
         self._extra.append(("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s"
                             % (name, value, max_age, secure)))
 
@@ -340,7 +340,7 @@ class H(BaseHTTPRequestHandler):
                     return
                 return self.j({"ok": True, "data": db.list_admins()})
             if p == "/dl/ea":
-                return self.serve_download("EaEasyClone.ex5", "EaEasyClone.ex5")
+                return self.serve_download("ailis.ex5", "ailis.ex5")
             m = re.match(r"^/dl/acct/(\d+)$", p)
             if m:
                 acct = int(m.group(1))
@@ -355,7 +355,7 @@ class H(BaseHTTPRequestHandler):
                 exp = lic["expires_at"]
                 if exp is None:
                     exp = 0 if lic["days"] == 0 else int(lic["created_at"]) + int(lic["days"]) * 86400
-                nm = "EaEasyClone_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
+                nm = "ailis_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
                 # 浏览器打开 → 给一个落地页；?d=1 或非浏览器 → 直推文件
                 qs = parse_qs(u.query)
                 if "d" not in qs and "text/html" in (self.headers.get("Accept") or ""):
@@ -363,7 +363,7 @@ class H(BaseHTTPRequestHandler):
                     left = "永久" if exp == 0 else "%d 天" % max(0, (exp - int(time.time())) // 86400)
                     dl = "/dl/acct/%d?t=%s&d=1" % (acct, tok)
                     body = ("<!doctype html><meta charset=utf-8>"
-                            "<title>EaEasy 下载</title>"
+                            "<title>ailis 下载</title>"
                             "<style>body{font:16px/1.7 -apple-system,'Microsoft YaHei',sans-serif;"
                             "max-width:620px;margin:40px auto;padding:0 20px;color:#111}"
                             "a.big{display:block;text-align:center;padding:16px;background:#2563eb;color:#fff;"
@@ -371,7 +371,7 @@ class H(BaseHTTPRequestHandler):
                             "code{background:#f2f4f8;padding:2px 6px;border-radius:4px}"
                             ".warn{background:#fff7e6;border-left:4px solid #f59e0b;padding:12px 14px;"
                             "border-radius:6px;margin:18px 0}ol{padding-left:22px}</style>"
-                            "<h2>EaEasy v2.0 授权已开通</h2>"
+                            "<h2>ailis 1.0 授权已开通</h2>"
                             "<p>账号 <b>%d</b>｜到期 <b>%s</b>｜剩余 <b>%s</b></p>"
                             "<a class=big href='%s'>⬇ 下载 EA（离线授权·零配置）</a>"
                             "<p style='color:#666'>文件名：<code>%s</code></p>"
@@ -388,7 +388,7 @@ class H(BaseHTTPRequestHandler):
                     self.end_headers()
                     self.wfile.write(b)
                     return
-                return self.serve_download("EaEasyClone.ex5", nm)
+                return self.serve_download("ailis.ex5", nm)
 
             m = re.match(r"^/dl/ea/([A-Za-z0-9]+)$", p)
             if m:
@@ -396,7 +396,7 @@ class H(BaseHTTPRequestHandler):
                 if not o:
                     return self.j({"ok": False, "code": "ORDER_NOT_FOUND"}, 404)
                 acct = int(o.get("account") or 0)
-                nm = "EaEasyClone.ex5"
+                nm = "ailis.ex5"
                 if acct and o.get("license_key"):
                     lic = db.get_license_by_key(o["license_key"])
                     if lic:
@@ -404,21 +404,21 @@ class H(BaseHTTPRequestHandler):
                         if exp is None:
                             # 未激活的授权：到期时间 = 开卡时间 + 天数（不写库，保持可重复下载一致）
                             exp = 0 if lic["days"] == 0 else int(lic["created_at"]) + int(lic["days"]) * 86400
-                        nm = "EaEasyClone_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
-                return self.serve_download("EaEasyClone.ex5", nm)
+                        nm = "ailis_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
+                return self.serve_download("ailis.ex5", nm)
             m = re.match(r"^/dl/set/([A-Za-z0-9]+)$", p)
             if m:
                 o = db.get_order(m.group(1))
                 if not o or not o["license_key"]:
                     return self.j({"ok": False, "code": "NOT_READY"}, 404)
-                base = os.environ.get("EAEASY_PUBLIC_URL") or (
+                base = os.environ.get("AILIS_PUBLIC_URL", os.environ.get("EAEASY_PUBLIC_URL")) or (
                     "https://" + (self.headers.get("Host") or "dajiao.cc.cd:8010"))
                 txt = ("InpKey=%s\r\nInpServer=%s\r\n" % (o["license_key"], base.rstrip("/")))
                 self._extra = [("Content-Disposition",
-                                'attachment; filename="eaeasy_%s.set"' % (o["account"] or o["out_trade_no"]))]
+                                'attachment; filename="ailis_%s.set"' % (o["account"] or o["out_trade_no"]))]
                 return self._send(200, txt.encode("utf-8"), "application/octet-stream")
             if p == "/api/v1/version":
-                vj = {"ok": True, "version": "2.0", "note": ""}
+                vj = {"ok": True, "version": "1.0", "note": ""}
                 try:
                     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.json"), "r", encoding="utf-8") as f:
                         vj.update(json.load(f))
@@ -426,7 +426,7 @@ class H(BaseHTTPRequestHandler):
                     pass
                 try:
                     import hashlib
-                    eap = os.path.join(STATIC_DIR, "EaEasyClone.ex5")
+                    eap = os.path.join(STATIC_DIR, "ailis.ex5")
                     with open(eap, "rb") as f:
                         vj["md5"] = hashlib.md5(f.read()).hexdigest()
                     vj["size"] = os.path.getsize(eap)
@@ -442,7 +442,7 @@ class H(BaseHTTPRequestHandler):
                 return self.serve_file(fn, ct)
             if p == "/api/v1/ping":
                 return self.j({"ok": True, "server_time": int(time.time()),
-                               "name": "EaEasy License Server", "version": "2.0"})
+                               "name": "ailis License Server", "version": "1.0"})
             if p == "/api/admin/stats":
                 if not self.require_admin():
                     return
@@ -904,8 +904,8 @@ class Srv(ThreadingHTTPServer):
 def main():
     srv = Srv((HOST, PORT), H)
     scheme = "http"
-    cert = os.environ.get("EAEASY_TLS_CERT", "")
-    key = os.environ.get("EAEASY_TLS_KEY", "")
+    cert = os.environ.get("AILIS_TLS_CERT", os.environ.get("EAEASY_TLS_CERT", ""))
+    key = os.environ.get("AILIS_TLS_KEY", os.environ.get("EAEASY_TLS_KEY", ""))
     if cert and key and os.path.isfile(cert) and os.path.isfile(key):
         import ssl
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -915,7 +915,7 @@ def main():
         scheme = "https"
     threading.Thread(target=_prune_loop, daemon=True).start()
     print("=" * 60)
-    print(" EaEasyClone 授权后台  %s://%s:%d/admin" % (scheme, HOST if HOST != "0.0.0.0" else "127.0.0.1", PORT))
+    print(" ailis 授权后台  %s://%s:%d/admin" % (scheme, HOST if HOST != "0.0.0.0" else "127.0.0.1", PORT))
     print(" 数据库: %s" % db.DB_PATH)
     print(" 监听: %s:%d    TLS: %s" % (HOST, PORT, "on" if scheme == "https" else "off"))
     print("=" * 60)

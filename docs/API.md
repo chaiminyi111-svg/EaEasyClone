@@ -46,7 +46,7 @@ Base: `http://<host>:8000`
 
 ### GET /api/v1/ping
 
-`{"ok":true,"server_time":1798482459,"name":"EaEasy License Server","version":"2.0"}`
+`{"ok":true,"server_time":1798482459,"name":"ailis License Server","version":"1.0"}`
 
 ---
 

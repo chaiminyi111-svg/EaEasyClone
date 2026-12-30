@@ -1,7 +1,7 @@
 import os, zipfile
 
 ROOT = r"C:\Users\Administrator\Desktop\EaEasyClone"
-OUT  = r"C:\Users\Administrator\Desktop\EaEasy-deploy.zip"
+OUT  = r"C:\Users\Administrator\Desktop\ailis-deploy.zip"
 
 EXCLUDE_DIR = {"__pycache__"}
 EXCLUDE_FILE = {"eaeasy.db", "eaeasy.db-wal", "eaeasy.db-shm",
@@ -19,7 +19,7 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 continue
             p = os.path.join(base, f)
             rel = os.path.relpath(p, ROOT).replace("\\", "/")
-            z.write(p, "EaEasy/" + rel)
+            z.write(p, "ailis/" + rel)
             n += 1
 
 with zipfile.ZipFile(OUT) as z:

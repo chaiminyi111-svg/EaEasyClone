@@ -1,13 +1,13 @@
-# EaEasyClone v2.0 —— 同向网格 EA + 商业授权后台
+# ailis 1.0 —— 同向网格 EA + 商业授权后台
 
 一套可商业运营的 MT5 网格 EA 及其独立授权后台。EA 端按"账号绑定 + 到期日"授权，后台提供卡密签发、
 绑定管理、撤销、续期、统计与事件日志。
 
 ```
-EaEasyClone/
+ailis/
 ├─ mql5/
-│   ├─ EaEasyClone.mq5         EA 源码（策略 + 授权客户端 + 面板）
-│   ├─ EaEasyClone.ex5         编译产物（可直接放进 MT5）
+│   ├─ ailis.mq5         EA 源码（策略 + 授权客户端 + 面板）
+│   ├─ ailis.ex5         编译产物（可直接放进 MT5）
 │   └─ compile.log             编译日志（0 errors, 0 warnings）
 ├─ server/
 │   ├─ app.py                  HTTP 服务（纯标准库，零依赖）
@@ -16,7 +16,7 @@ EaEasyClone/
 │   ├─ static/index.html       管理后台网页
 │   ├─ static/buy.html         购买页（/buy）
 │   ├─ static/order.html       订单/取卡页（/order/<订单号>）
-│   └─ eaeasy.db               运行后生成
+│   └─ ailis.db               运行后生成
 └─ docs/
     ├─ API.md                  接口文档
     ├─ 使用说明书.md            客户版说明书（下载/充值/填卡密 一步步）
@@ -49,7 +49,7 @@ python app.py                      # 默认只监听 127.0.0.1:8000
 
 **③ 装 EA**
 
-把 `mql5/EaEasyClone.ex5` 复制到 MT5 数据目录的 `MQL5\Experts\`，刷新导航器，拖到图表上。
+把 `mql5/ailis.ex5` 复制到 MT5 数据目录的 `MQL5\Experts\`，刷新导航器，拖到图表上。
 
 | 参数 | 说明 |
 |---|---|
@@ -113,7 +113,7 @@ EA 启动 ──POST /api/v1/activate {key, account}──►  服务器
                  │                                  ├─ 校验绑定账号数 ≤ max_accounts
                  │                                  └─ 返回 HMAC 令牌 v1.<payload>.<sig>
                  ▼
-        令牌存本地（MQL5\Files\eaeasy_lic.txt）
+        令牌存本地（MQL5\Files\ailis_lic.txt）
                  │
         每 60 秒 ──POST /api/v1/heartbeat {token, account}──► 服务器
                  │        └─ 被撤销 / 过期 → 立刻停单
@@ -132,12 +132,12 @@ EA 启动 ──POST /api/v1/activate {key, account}──►  服务器
 ## 4. 上线到公网（简要）
 
 ```
-[EA] ──HTTPS──► [Nginx 443] ──► [python app.py 127.0.0.1:8000] ──► eaeasy.db
+[EA] ──HTTPS──► [Nginx 443] ──► [python app.py 127.0.0.1:8000] ──► ailis.db
 ```
 
-- `EAEASY_SECRET` 不设也行：自动生成 `server/secret.key`（随机 64 位）。要自己控制就设环境变量（≥ 16 位）
+- `AILIS_SECRET` 不设也行：自动生成 `server/secret.key`（随机 64 位）。要自己控制就设环境变量（≥ 16 位）
 - 管理员密码：首次启动控制台打印；后台右上角「改密码」可改（**改密后旧 token 全部失效**）
-- 默认只监听 `127.0.0.1`；公网部署请前置 Nginx（443）+ `EAEASY_HOST=127.0.0.1`
+- 默认只监听 `127.0.0.1`；公网部署请前置 Nginx（443）+ `AILIS_HOST=127.0.0.1`
 - 安全加固清单与已修漏洞见 `docs/安全加固.md`
 - Nginx 反代 + 证书（`docs/运营手册.md` 有配置片段）
 - 只暴露 443，8000 只监听 127.0.0.1

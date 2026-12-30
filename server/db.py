@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-EaEasyClone 授权后台 — SQLite 存储层（零第三方依赖）
+ailis 授权后台 — SQLite 存储层（零第三方依赖）
 表：licenses / bindings / events / admins
 """
 import os
@@ -11,8 +11,8 @@ import secrets
 import hashlib
 import threading
 
-DB_PATH = os.environ.get("EAEASY_DB") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "eaeasy.db")
+DB_PATH = os.environ.get("AILIS_DB", os.environ.get("EAEASY_DB")) or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "ailis.db")
 
 _lock = threading.RLock()
 KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 去掉 I O 0 1
@@ -162,8 +162,8 @@ def _ensure_default_admin():
     c = conn()
     row = c.execute("SELECT COUNT(*) n FROM admins").fetchone()
     if row["n"] == 0:
-        u = os.environ.get("EAEASY_ADMIN_USER", "admin")
-        p = os.environ.get("EAEASY_ADMIN_PASS", "")
+        u = os.environ.get("AILIS_ADMIN_USER", os.environ.get("EAEASY_ADMIN_USER", "admin"))
+        p = os.environ.get("AILIS_ADMIN_PASS", os.environ.get("EAEASY_ADMIN_PASS", ""))
         if not p:
             p = secrets.token_urlsafe(9)   # 首次启动随机密码，只打印一次
         salt = secrets.token_hex(16)
@@ -281,7 +281,7 @@ def set_admin_password(username, password):
 # --------------------------------------------------------------------------
 def gen_key():
     g = lambda n: "".join(secrets.choice(KEY_ALPHABET) for _ in range(n))
-    return "EAE-%s-%s-%s-%s" % (g(4), g(4), g(4), g(4))
+    return "AIL-%s-%s-%s-%s" % (g(4), g(4), g(4), g(4))
 
 
 def create_licenses(plan, days, count=1, max_accounts=1, note="", created_by="admin", max_machines=1, account=0):

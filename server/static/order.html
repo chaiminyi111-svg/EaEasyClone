@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>订单状态 · EaEasy</title>
+<title>订单状态 · ailis</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#0f1218;--card:#171c26;--line:#252d3c;--txt:#e6e9ef;--dim:#8a94a6;--acc:#3b82f6;--ok:#22c55e}
@@ -72,7 +72,7 @@ function poll(){
         html += `<div class="key">${esc(d.license_key)}</div>
           <button class="copy" onclick="navigator.clipboard.writeText('${esc(d.license_key)}');this.textContent='已复制'">复制卡密</button>
           <div class="hint">把卡密填进 EA 的 <b>InpKey</b> 参数即可激活</div>
-          <div class="hint" style="margin-top:14px">还没装 EA？<a href="${d.dl_ea}" style="color:#3b82f6">⬇ 下载 EaEasyClone.ex5</a> ·
+          <div class="hint" style="margin-top:14px">还没装 EA？<a href="${d.dl_ea}" style="color:#3b82f6">⬇ 下载 ailis.ex5</a> ·
           <a href="${d.dl_set}" style="color:#3b82f6">⬇ 下载已填好卡密的配置 .set</a></div>`;
       }
       body.innerHTML = html;

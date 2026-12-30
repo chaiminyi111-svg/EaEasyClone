@@ -403,8 +403,8 @@ bool LicenseActivate()
    g_plan   = JStr(resp, "plan");
    g_lastOk = (long)TimeCurrent();
    CacheSave();
-   PrintFormat("✓ 授权激活成功｜套餐 %s｜到期 %s｜剩余 %d 天",
-               g_plan, (g_expire == 0 ? "永久" : TimeToString((datetime)g_expire, TIME_DATE | TIME_MINUTES)), g_days);
+   PrintFormat("★ 授权通过｜账号 %I64d｜到期 %s｜剩余 %d 天",
+               g_acct, (g_expire == 0 ? "永久" : TimeToString((datetime)g_expire, TIME_DATE | TIME_MINUTES)), g_days);
    return true;
 }
 
@@ -458,7 +458,7 @@ bool LicenseInit()
       g_plan    = "离线授权";
       g_lastOk  = now;
       g_licsrc  = "文件名";
-      PrintFormat("✓ 离线授权通过｜账号 %I64d｜%s｜剩余 %d 天｜无需联网/无需白名单",
+      PrintFormat("★ 授权通过｜账号 %I64d｜到期 %s｜剩余 %d 天",
                   lAcct, (lExp == 0 ? "永久" : TimeToString((datetime)lExp, TIME_DATE)), g_days);
       return true;
    }
@@ -654,7 +654,8 @@ void OpenTier(bool isBuy, int tier)
                    : g_trade.Sell(lot, _Symbol, 0.0, 0.0, tp, cmt);
    if(ok)
    {
-      PrintFormat("★ %s 第%d档 → %.2f 手 @%.2f", isBuy ? "多" : "空", tier, lot, px);
+      if(tier <= 1) PrintFormat("★ %s 第1档 → %.2f 手", isBuy ? "多" : "空", lot);
+      else          PrintFormat("★ %s 第%d档 → %.2f 手 @%.2f", isBuy ? "多" : "空", tier, lot, px);
       if(isBuy) g_cntBuy = tier; else g_cntSell = tier;
    }
    else
@@ -894,6 +895,24 @@ void ManageGrid()
       return;
    }
 
+   // 保证金检查（原版文案）
+   {
+      double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+      double need = 0;
+      double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+      if(step <= 0) step = 0.01;
+      ENUM_ORDER_TYPE ot = g_cntBuy == 0 ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double px = (ot == ORDER_TYPE_BUY) ? ask : bid;
+      double lot = (g_cntBuy == 0) ? 首单手数 : LotForTier(g_cntBuy + 1);
+      if(!OrderCalcMargin(ot, _Symbol, lot, px, need))
+         Print("保证金计算失败");
+      else if(need > freeMargin)
+      {
+         Print("可用保证金不足，跳过加仓");
+         return;
+      }
+   }
+
    // 多方向
    if(g_cntBuy == 0)
       OpenTier(true, 1);
@@ -1005,15 +1024,21 @@ void PanelUpdate()
                                      DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2)), clrSilver, 9);
    Lbl("grid",  12, 82, StringFormat("%s · 间距 %.2f ｜ 多 %d/%d ｜ 空 %d/%d ｜ 今日 %d 单",
                                      _Symbol, 加单间距, g_cntBuy, 最大层数, g_cntSell, 最大层数, g_today), clrSilver, 9);
-   Lbl("sl",    12, 102, StringFormat("层 %d/%d · 止损%s · 配对%d ｜ 浮亏 %s",
-                                      g_cntBuy + g_cntSell, 最大层数 * 2,
-                                      (启用金额止损 && 止损金额 > 0 ? DoubleToString(止损金额, 2) : "未设"),
-                                      g_pairRounds, DoubleToString(pfAll, 2)), clrGray, 9);
-   Lbl("pair",  12, 122, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
+   Lbl("sl",    12, 102, 启用配对
+                          ? StringFormat("层 %d/%d · 止损%s · 配对%d",
+                                         g_cntBuy + g_cntSell, 最大层数 * 2,
+                                         (启用金额止损 && 止损金额 > 0 ? DoubleToString(止损金额, 2) : "关"),
+                                         g_pairRounds)
+                          : StringFormat("层 %d/%d · 止损%s",
+                                         g_cntBuy + g_cntSell, 最大层数 * 2,
+                                         (启用金额止损 && 止损金额 > 0 ? DoubleToString(止损金额, 2) : "关")), clrGray, 9);
+   Lbl("fl",    12, 122, StringFormat("浮亏 %.2f", pfAll), clrGray, 9);
+   Lbl("pair",  12, 142, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
                                       配对启动档, 配对触发, g_pairRounds), clrGray, 9);
 
    // 保护单状态行（原版实证：保护单 = 顺向组里最盈的那一笔，价距口径）
    string sBuy = "", sSell = "";
+   string sWorstBuy = "", sWorstSell = "";
    if(ArraySize(buys) > 0)
    {
       int pi = BestProtectIdx(true, buys);
@@ -1021,6 +1046,14 @@ void PanelUpdate()
       double pf  = cur - buys[pi].px;
       sBuy = StringFormat("多 保护 %.2f手@%.2f 还差 %.2f", buys[pi].lot, buys[pi].px,
                           MathMax(0.0, 配对触发 - pf));
+      // 对侧（空）最亏的一笔 + 保护浮盈
+      if(ArraySize(sells) > 0)
+      {
+         int wi = 0;
+         for(int i = 1; i < ArraySize(sells); i++)
+            if(sells[i].profit < sells[wi].profit) wi = i;
+         sWorstBuy = StringFormat("    最亏 %.2f · 保护浮盈 %+.2f", MathAbs(sells[wi].profit), pf);
+      }
    }
    if(ArraySize(sells) > 0)
    {
@@ -1029,26 +1062,35 @@ void PanelUpdate()
       double pf  = sells[pi].px - cur;
       sSell = StringFormat("空 保护 %.2f手@%.2f 还差 %.2f", sells[pi].lot, sells[pi].px,
                            MathMax(0.0, 配对触发 - pf));
+      if(ArraySize(buys) > 0)
+      {
+         int wi = 0;
+         for(int i = 1; i < ArraySize(buys); i++)
+            if(buys[i].profit < buys[wi].profit) wi = i;
+         sWorstSell = StringFormat("    最亏 %.2f · 保护浮盈 %+.2f", MathAbs(buys[wi].profit), pf);
+      }
    }
    if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, 配对启动档);
    if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, 配对启动档);
-   Lbl("pb", 12, 142, sBuy,  clrKhaki, 9);
-   Lbl("ps", 12, 162, sSell, clrKhaki, 9);
+   Lbl("pb",  12, 162, sBuy,  clrKhaki, 9);
+   Lbl("wbuy",12, 178, sWorstBuy, clrKhaki, 9);
+   Lbl("ps",  12, 194, sSell, clrKhaki, 9);
+   Lbl("wsell",12, 210, sWorstSell, clrKhaki, 9);
 
-   Lbl("state", 12, 182, StringFormat("多 %.2f ｜ 空 %.2f", pfBuy, pfSell), clrSilver, 9);
+   Lbl("state", 12, 230, StringFormat("多 %.2f ｜ 空 %.2f", pfBuy, pfSell), clrSilver, 9);
 
    // 按钮：一键平仓 / 确认 / 暂停
-   Btn("btn_close", 12, 206, 118, 26, "一键平仓", clrFireBrick, clrWhite);
+   Btn("btn_close", 12, 254, 118, 26, "一键平仓", clrFireBrick, clrWhite);
    if(g_armed)
    {
       int left = (int)(g_armUntil - (long)TimeCurrent());
       if(left < 0) left = 0;
-      Btn("btn_confirm", 138, 206, 96, 26, StringFormat("确认 %d", left), clrCrimson, clrWhite);
+      Btn("btn_confirm", 138, 254, 96, 26, StringFormat("确认 %d", left), clrCrimson, clrWhite);
    }
    else if(ObjectFind(0, PFX + "btn_confirm") >= 0)
       ObjectDelete(0, PFX + "btn_confirm");
 
-   Btn("btn_pause", 12, 238, 118, 26, g_paused ? "开始 EA" : "暂停 EA",
+   Btn("btn_pause", 12, 286, 118, 26, g_paused ? "开始 EA" : "暂停 EA",
        g_paused ? clrSeaGreen : clrDimGray, clrWhite);
 }
 
@@ -1061,6 +1103,13 @@ void ArmClose()
    Collect(buys, sells);
    int n = ArraySize(buys) + ArraySize(sells);
    if(n == 0) { Print("当前没有持仓"); return; }
+
+   if(g_armed) { g_armed = false; Print("已取消平仓"); PanelUpdate(); return; }
+
+   if((int)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) == (int)SYMBOL_TRADE_MODE_DISABLED)
+   { Print("休市中，无法平仓"); return; }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
+   { Print("★ 平仓被拒：算法交易(Algo Trading)总开关未开启"); return; }
 
    g_armed = true;
    g_armUntil = (long)TimeCurrent() + 上膛秒数;
@@ -1200,7 +1249,10 @@ void OnTimer()
       if(!ok && g_auth)
       {
          g_auth = false;
-         Print("★ 授权失效，停止下单");
+         if(g_expire != 0 && g_expire <= (long)TimeCurrent())
+            Print("★ 授权到期，EA 已停止交易");
+         else
+            Print("★ 授权无效｜账号 %I64d｜只显示面板，不会下单", g_acct);
       }
       else if(ok && !g_auth)
       {

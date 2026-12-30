@@ -973,71 +973,71 @@ void CalcToday()
 void Rct(const string name, int x, int y, int w, int h, color bg)
 {
    string obj = PFX + name;
-   if(ObjectFind(0, obj) < 0)
+   if(ObjectFind(ChartID(), obj) < 0)
    {
-      ObjectCreate(0, obj, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
-      ObjectSetInteger(0, obj, OBJPROP_XSIZE, w);
-      ObjectSetInteger(0, obj, OBJPROP_YSIZE, h);
-      ObjectSetInteger(0, obj, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-      ObjectSetInteger(0, obj, OBJPROP_COLOR, bg);
-      ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
-      ObjectSetInteger(0, obj, OBJPROP_BACK, false);
-      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, obj, OBJPROP_ZORDER, 0);
+      ObjectCreate(ChartID(), obj, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_YDISTANCE, y);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_XSIZE, w);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_YSIZE, h);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_COLOR, bg);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_BGCOLOR, bg);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_BACK, false);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_ZORDER, 0);
    }
-   ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_BGCOLOR, bg);
 }
 
 void LblA(const string name, int x, int y, ENUM_ANCHOR_POINT anchor,
           color c, int size, const string text = "")
 {
    string obj = PFX + name;
-   if(ObjectFind(0, obj) < 0)
+   if(ObjectFind(ChartID(), obj) < 0)
    {
-      ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
-      ObjectSetString(0, obj, OBJPROP_FONT, "Microsoft YaHei");
-      ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, size);
-      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, obj, OBJPROP_BACK, false);
-      ObjectSetInteger(0, obj, OBJPROP_ZORDER, 1);
+      ObjectCreate(ChartID(), obj, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_YDISTANCE, y);
+      ObjectSetString(ChartID(), obj, OBJPROP_FONT, "Microsoft YaHei");
+      ObjectSetInteger(ChartID(), obj, OBJPROP_FONTSIZE, size);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_BACK, false);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_ZORDER, 1);
    }
-   ObjectSetInteger(0, obj, OBJPROP_ANCHOR, anchor);
-   ObjectSetInteger(0, obj, OBJPROP_COLOR, c);
-   ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, size);
-   ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_ANCHOR, anchor);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_COLOR, c);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_FONTSIZE, size);
+   ObjectSetString(ChartID(), obj, OBJPROP_TEXT, text);
 }
 
 void Btn(const string name, int x, int y, int w, int h, color bg, color fg)
 {
    string obj = PFX + name;
-   if(ObjectFind(0, obj) < 0)
+   if(ObjectFind(ChartID(), obj) < 0)
    {
-      ObjectCreate(0, obj, OBJ_BUTTON, 0, 0, 0);
-      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
-      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
-      ObjectSetInteger(0, obj, OBJPROP_XSIZE, w);
-      ObjectSetInteger(0, obj, OBJPROP_YSIZE, h);
-      ObjectSetString(0, obj, OBJPROP_FONT, "Microsoft YaHei");
-      ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 9);
-      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, obj, OBJPROP_ZORDER, 2);
+      ObjectCreate(ChartID(), obj, OBJ_BUTTON, 0, 0, 0);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_YDISTANCE, y);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_XSIZE, w);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_YSIZE, h);
+      ObjectSetString(ChartID(), obj, OBJPROP_FONT, "Microsoft YaHei");
+      ObjectSetInteger(ChartID(), obj, OBJPROP_FONTSIZE, 9);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(ChartID(), obj, OBJPROP_ZORDER, 2);
    }
-   ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
-   ObjectSetInteger(0, obj, OBJPROP_COLOR, fg);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_COLOR, fg);
 }
 
 void SetTxt(const string name, const string text, color c)
 {
    string obj = PFX + name;
-   ObjectSetString(0, obj, OBJPROP_TEXT, text);
-   ObjectSetInteger(0, obj, OBJPROP_COLOR, c);
+   ObjectSetString(ChartID(), obj, OBJPROP_TEXT, text);
+   ObjectSetInteger(ChartID(), obj, OBJPROP_COLOR, c);
 }
 
 void PanelUpdate()
@@ -1165,7 +1165,7 @@ void PanelUpdate()
    double absPf = MathAbs(pfAll);
    SetTxt("barl", "浮亏占用", (color)12100500);
    SetTxt("barr", StringFormat("%.2f / %s", absPf, sSL), (color)12100500);
-   ObjectSetInteger(0, PFX + "barfg", OBJPROP_XSIZE,
+   ObjectSetInteger(ChartID(), PFX + "barfg", OBJPROP_XSIZE,
                     (int)MathMax(2.0, MathMin(306.0, 306.0 * absPf / (止损金额 > 0 ? 止损金额 : 1.0))));
 
    SetTxt("f1", StringFormat("权益 %s   可用 %s",
@@ -1222,20 +1222,22 @@ void PanelUpdate()
    SetTxt("p5", sWorstSell == "" ? "Label" : sWorstSell, (color)7434744);
 
    // 按钮文字
-   ObjectSetString(0, PFX + "benable", OBJPROP_TEXT, g_paused ? "开始 EA" : "暂停 EA");
-   ObjectSetString(0, PFX + "bclose", OBJPROP_TEXT, "一键平仓");
+   ObjectSetString(ChartID(), PFX + "benable", OBJPROP_TEXT, g_paused ? "开始 EA" : "暂停 EA");
+   ObjectSetString(ChartID(), PFX + "bclose", OBJPROP_TEXT, "一键平仓");
    if(g_armed)
    {
       int left = (int)(g_armUntil - (long)TimeCurrent());
       if(left < 0) left = 0;
-      ObjectSetString(0, PFX + "bconfirm", OBJPROP_TEXT, StringFormat("确认 %d", left));
-      ObjectSetInteger(0, PFX + "bconfirm", OBJPROP_BGCOLOR, (color)4474095);
+      ObjectSetString(ChartID(), PFX + "bconfirm", OBJPROP_TEXT, StringFormat("确认 %d", left));
+      ObjectSetInteger(ChartID(), PFX + "bconfirm", OBJPROP_BGCOLOR, (color)4474095);
    }
    else
    {
-      ObjectSetString(0, PFX + "bconfirm", OBJPROP_TEXT, "确认平仓");
-      ObjectSetInteger(0, PFX + "bconfirm", OBJPROP_BGCOLOR, (color)3680291);
+      ObjectSetString(ChartID(), PFX + "bconfirm", OBJPROP_TEXT, "确认平仓");
+      ObjectSetInteger(ChartID(), PFX + "bconfirm", OBJPROP_BGCOLOR, (color)3680291);
    }
+   ChartRedraw(ChartID());
+   static int dbg=0;
 }
 
 //+------------------------------------------------------------------+
@@ -1284,17 +1286,17 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
    if(sparam == PFX + "bclose")
    {
-      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      ObjectSetInteger(ChartID(), sparam, OBJPROP_STATE, false);
       ArmClose();
    }
    else if(sparam == PFX + "bconfirm")
    {
-      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      ObjectSetInteger(ChartID(), sparam, OBJPROP_STATE, false);
       ConfirmClose();
    }
    else if(sparam == PFX + "benable")
    {
-      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      ObjectSetInteger(ChartID(), sparam, OBJPROP_STATE, false);
       g_paused = !g_paused;
       if(g_paused) Print("暂停 EA");
       else         Print("开始 EA");
@@ -1304,7 +1306,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
 void PanelDelete()
 {
-   ObjectsDeleteAll(0, PFX);
+   ObjectsDeleteAll(ChartID(), PFX);
 }
 
 //+------------------------------------------------------------------+
@@ -1346,7 +1348,7 @@ int OnInit()
       PrintFormat("★ 授权有效｜账号 %I64d｜剩余 %d 天", g_acct, g_days);
 
    PrintFormat("初始化完成 v2.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f",
-               g_levels, 手数倍数, 首单手数, 末档手数, 加单间距);
+      g_levels, 手数倍数, 首单手数, 末档手数, 加单间距);
    if(!启用金额止损 || 止损金额 <= 0)
       Print("★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担");
    else

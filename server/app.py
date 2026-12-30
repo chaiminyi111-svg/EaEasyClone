@@ -293,6 +293,9 @@ class H(BaseHTTPRequestHandler):
                     "amount": o["amount"], "status": o["status"],
                     "license_key": o["license_key"] if ok_c else "",
                     "need_contact": bool(o["license_key"]) and not ok_c,
+                    "account": int(o.get("account") or 0),
+                    "dl_ea": "/dl/ea/" + o["out_trade_no"],
+                    "dl_set": "/dl/set/" + o["out_trade_no"],
                     "created_at": o["created_at"], "paid_at": o["paid_at"]}})
             if p == "/api/admin/orders":
                 if not self.require_admin():
@@ -321,6 +324,25 @@ class H(BaseHTTPRequestHandler):
                 return self.j({"ok": True, "data": db.list_admins()})
             if p == "/dl/ea":
                 return self.serve_download("EaEasyClone.ex5", "EaEasyClone.ex5")
+            m = re.match(r"^/dl/ea/([A-Za-z0-9]+)$", p)
+            if m:
+                o = db.get_order(m.group(1))
+                if not o:
+                    return self.j({"ok": False, "code": "ORDER_NOT_FOUND"}, 404)
+                acct = int(o.get("account") or 0)
+                nm = "EaEasyClone_%s.ex5" % (acct if acct else "通用")
+                return self.serve_download("EaEasyClone.ex5", nm)
+            m = re.match(r"^/dl/set/([A-Za-z0-9]+)$", p)
+            if m:
+                o = db.get_order(m.group(1))
+                if not o or not o["license_key"]:
+                    return self.j({"ok": False, "code": "NOT_READY"}, 404)
+                base = os.environ.get("EAEASY_PUBLIC_URL") or (
+                    "https://" + (self.headers.get("Host") or "dajiao.cc.cd:8010"))
+                txt = ("InpKey=%s\r\nInpServer=%s\r\n" % (o["license_key"], base.rstrip("/")))
+                self._extra = [("Content-Disposition",
+                                'attachment; filename="eaeasy_%s.set"' % (o["account"] or o["out_trade_no"]))]
+                return self._send(200, txt.encode("utf-8"), "application/octet-stream")
             if p == "/api/v1/version":
                 vj = {"ok": True, "version": "2.0", "note": ""}
                 try:
@@ -442,17 +464,33 @@ class H(BaseHTTPRequestHandler):
             return self.j({"ok": False, "code": "RATE_LIMIT", "message": "请求过于频繁"}, 429)
         d = self.body_json()
         key = str(d.get("key", "")).strip().upper()
+        if key in ("AUTO", "-", "0", "NONE"):
+            key = ""
         try:
             account = int(d.get("account", 0))
         except Exception:
             account = 0
-        if not key or account <= 0:
-            return self.j({"ok": False, "code": "BAD_REQUEST", "message": "缺少 key 或 account"})
+        if account <= 0:
+            return self.j({"ok": False, "code": "BAD_REQUEST", "message": "缺少 account"})
 
-        lic = db.get_license_by_key(key)
-        if not lic:
-            db.add_event("activate_fail", None, account, "卡密不存在: " + key, ip)
-            return self.j({"ok": False, "code": "KEY_NOT_FOUND", "message": "卡密不存在"})
+        if key:
+            lic = db.get_license_by_key(key)
+            if not lic:
+                db.add_event("activate_fail", None, account, "卡密不存在: " + key, ip)
+                return self.j({"ok": False, "code": "KEY_NOT_FOUND", "message": "卡密不存在"})
+            ba = int(lic.get("bind_account") or 0)
+            if ba and ba != account:
+                db.add_event("activate_fail", lic["id"], account,
+                             "卡密指定账号 %s，本次账号 %s" % (ba, account), ip)
+                return self.j({"ok": False, "code": "BOUND_OTHER",
+                               "message": "该卡密已指定账号 %s" % ba})
+        else:
+            # 免卡密：按账号找预设授权
+            lic = db.find_license_by_account(account)
+            if not lic:
+                db.add_event("activate_fail", None, account, "该账号未开通授权", ip)
+                return self.j({"ok": False, "code": "NO_LICENSE",
+                               "message": "该账号未开通授权，请把账号发给客服开通"})
         if lic["status"] == "revoked":
             db.add_event("activate_fail", lic["id"], account, "卡密已撤销", ip)
             return self.j({"ok": False, "code": "REVOKED", "message": "卡密已被撤销"})
@@ -599,10 +637,17 @@ class H(BaseHTTPRequestHandler):
     def api_admin_order_deliver(self, no):
         if not self.require_admin(csrf=True, min_role="admin"):
             return
-        o, st = db.deliver_order(no, "手动发卡 " + no)
+        d = self.body_json()
+        try:
+            account = int(d.get("account", 0) or 0)
+        except Exception:
+            account = 0
+        o, st = db.deliver_order(no, "手动发卡 " + no, account)
         if not o:
             return self.j({"ok": False, "code": st}, 404)
-        db.add_event("deliver", None, None, "管理员手动发卡 %s -> %s" % (no, o["license_key"]), self.ip())
+        db.add_event("deliver", None, account or None,
+                     "管理员手动发卡 %s -> %s%s" % (no, o["license_key"],
+                                                    (" (预设账号 %s)" % account) if account else ""), self.ip())
         return self.j({"ok": True, "order": o})
 
     # ---------- 管理接口 ----------
@@ -723,9 +768,15 @@ class H(BaseHTTPRequestHandler):
         count = int(d.get("count", 1))
         mx = int(d.get("max_accounts", 1))
         note = str(d.get("note", ""))
-        keys = db.create_licenses(plan, days, count, mx, note)
-        db.add_event("create", None, None, "生成 %d 张 %s(%d天)" % (len(keys), plan, days), self.ip())
-        return self.j({"ok": True, "keys": keys})
+        try:
+            acct = int(d.get("account", 0) or 0)
+        except Exception:
+            acct = 0
+        keys = db.create_licenses(plan, days, count, mx, note, account=acct)
+        db.add_event("create", None, acct or None,
+                     "生成 %d 张 %s(%d天)%s" % (len(keys), plan, days,
+                                              (" 预设账号 %s" % acct) if acct else ""), self.ip())
+        return self.j({"ok": True, "keys": keys, "account": acct})
 
     def api_license_action(self, lid, act):
         if not self.require_admin(csrf=True, min_role="admin"):

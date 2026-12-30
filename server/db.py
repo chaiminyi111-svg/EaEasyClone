@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS licenses (
   created_at   INTEGER NOT NULL,
   expires_at   INTEGER,                           -- NULL=未激活  0=永久  >0=时间戳
   created_by   TEXT DEFAULT 'admin',
-  max_machines INTEGER NOT NULL DEFAULT 1
+  max_machines INTEGER NOT NULL DEFAULT 1,
+  bind_account INTEGER NOT NULL DEFAULT 0      -- 预设账号: >0 时免卡密按账号激活
 );
 CREATE INDEX IF NOT EXISTS idx_lic_key ON licenses(key);
 
@@ -100,7 +101,8 @@ CREATE TABLE IF NOT EXISTS orders (
   license_key  TEXT DEFAULT '',
   created_at   INTEGER NOT NULL,
   paid_at      INTEGER DEFAULT 0,
-  raw          TEXT DEFAULT ''
+  raw          TEXT DEFAULT '',
+  account      INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_order_no ON orders(out_trade_no);
 """
@@ -135,6 +137,11 @@ def _migrate(c):
     lcols = {r["name"] for r in c.execute("PRAGMA table_info(licenses)")}
     if "max_machines" not in lcols:
         c.execute("ALTER TABLE licenses ADD COLUMN max_machines INTEGER NOT NULL DEFAULT 1")
+    if "bind_account" not in lcols:
+        c.execute("ALTER TABLE licenses ADD COLUMN bind_account INTEGER NOT NULL DEFAULT 0")
+    ocols = {r["name"] for r in c.execute("PRAGMA table_info(orders)")}
+    if "account" not in ocols:
+        c.execute("ALTER TABLE orders ADD COLUMN account INTEGER DEFAULT 0")
     acols = {r["name"] for r in c.execute("PRAGMA table_info(admins)")}
     if "role" not in acols:
         c.execute("ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'")
@@ -277,17 +284,18 @@ def gen_key():
     return "EAE-%s-%s-%s-%s" % (g(4), g(4), g(4), g(4))
 
 
-def create_licenses(plan, days, count=1, max_accounts=1, note="", created_by="admin", max_machines=1):
+def create_licenses(plan, days, count=1, max_accounts=1, note="", created_by="admin", max_machines=1, account=0):
     out = []
     c = conn()
     now = int(time.time())
+    account = int(account or 0)
     for _ in range(max(1, min(count, 500))):
         for _try in range(8):
             k = gen_key()
             try:
-                c.execute("INSERT INTO licenses(key,plan,days,max_accounts,status,note,created_at,expires_at,created_by,max_machines)"
-                          " VALUES(?,?,?,?,'active',?,?,NULL,?,?)",
-                          (k, plan, days, max_accounts, note, now, created_by, max_machines))
+                c.execute("INSERT INTO licenses(key,plan,days,max_accounts,status,note,created_at,expires_at,created_by,max_machines,bind_account)"
+                          " VALUES(?,?,?,?,'active',?,?,NULL,?,?,?)",
+                          (k, plan, days, max_accounts, note, now, created_by, max_machines, account))
                 out.append(k)
                 break
             except sqlite3.IntegrityError:
@@ -295,6 +303,21 @@ def create_licenses(plan, days, count=1, max_accounts=1, note="", created_by="ad
     c.commit()
     c.close()
     return out
+
+
+def find_license_by_account(account):
+    """免卡密模式：找该账号预设的、仍然有效的授权（最新的一张）"""
+    try:
+        account = int(account)
+    except Exception:
+        return None
+    if account <= 0:
+        return None
+    c = conn()
+    r = c.execute("SELECT * FROM licenses WHERE bind_account=? AND status='active'"
+                  " ORDER BY id DESC LIMIT 1", (account,)).fetchone()
+    c.close()
+    return dict(r) if r else None
 
 
 def get_license_by_key(key):
@@ -606,25 +629,26 @@ def set_order_paid(no, trade_no="", raw=""):
     return get_order(no)
 
 
-def set_order_delivered(order_id, key):
+def set_order_delivered(order_id, key, account=0):
     c = conn()
-    c.execute("UPDATE orders SET status='delivered', license_key=? WHERE id=?", (key, order_id))
+    c.execute("UPDATE orders SET status='delivered', license_key=?, account=? WHERE id=?",
+              (key, int(account or 0), order_id))
     c.commit()
     c.close()
 
 
-def deliver_order(no, note=""):
-    """给已支付订单发卡（幂等）"""
+def deliver_order(no, note="", account=0):
+    """给已支付订单发卡（幂等）。account>0 则直接预设账号，客户无需卡密"""
     o = get_order(no)
     if not o:
         return None, "ORDER_NOT_FOUND"
     if o["license_key"]:
         return o, "OK"
     keys = create_licenses(o["plan"], o["days"], 1, o["max_accounts"],
-                           note=note or ("订单 " + no))
+                           note=note or ("订单 " + no), account=account)
     if not keys:
         return o, "CREATE_FAILED"
-    set_order_delivered(o["id"], keys[0])
+    set_order_delivered(o["id"], keys[0], account)
     return get_order(no), "OK"
 
 

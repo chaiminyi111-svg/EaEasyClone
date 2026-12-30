@@ -103,7 +103,7 @@ label{display:block;color:var(--dim);font-size:12px;margin-bottom:4px}
     <table>
       <thead><tr>
         <th>ID</th><th>卡密</th><th>套餐</th><th>时长</th><th>状态</th>
-        <th>到期时间</th><th>绑定账号</th><th>备注</th><th>操作</th>
+        <th>到期时间</th><th>绑定账号</th><th>预设账号</th><th>备注</th><th>操作</th>
       </tr></thead>
       <tbody id="tb"></tbody>
     </table>
@@ -166,6 +166,7 @@ label{display:block;color:var(--dim);font-size:12px;margin-bottom:4px}
       <div><label>数量</label><input id="g_count" type="number" value="1" min="1" max="500"></div>
       <div><label>可绑定账号数</label><input id="g_max" type="number" value="1" min="1"></div>
     </div>
+    <label>预设账号（填了之后客户不用卡密，EA 按账号自动开通）</label><input id="g_acct" type="number" placeholder="例如 20063314，留空 = 普通卡密">
     <label>备注</label><input id="g_note" placeholder="例如：淘宝订单 2026-xxx">
     <div class="row" style="margin-top:6px">
       <button onclick="doGen()">生成</button>
@@ -329,14 +330,17 @@ function loadOrders(p){
        <td>${esc(o.contact||'')}</td>
        <td class="key">${esc(o.license_key)||'<span class="muted">—</span>'}</td>
        <td class="muted">${fmt(o.created_at)}<br>${o.paid_at?fmt(o.paid_at):''}</td>
-       <td>${o.license_key?'':`<button class="sm" onclick="odeliver('${o.out_trade_no}')">手动发卡</button>`}</td>
+       <td>${o.license_key?`<a class="sm" href="/dl/ea/${o.out_trade_no}" style="color:#3b82f6">下载EA</a>${o.account?`<br><span class="muted">账号 ${o.account}</span>`:''}`:`<button class="sm" onclick="odeliver('${o.out_trade_no}')">手动发卡</button>`}</td>
      </tr>`).join('') || '<tr><td colspan="8" class="muted" style="text-align:center;padding:24px">暂无订单</td></tr>';
    });
 }
 function odeliver(no){
-  if(!confirm('给订单 '+no+' 手动发卡？')) return;
-  api('/api/admin/orders/'+no+'/deliver',{method:'POST',body:'{}'}).then(j=>{
-    if(j.ok){ toast('已发卡 '+j.order.license_key); loadOrders(1); loadStats(); }
+  const a = prompt('该订单的 MT5 账号（填了就免卡密、按账号自动授权；留空 = 发普通卡密）','');
+  if(a === null) return;
+  const acct = parseInt(a||'0')||0;
+  if(!confirm('给订单 '+no+' 发卡'+(acct?('，预设账号 '+acct+'（客户免卡密）'):'（普通卡密）')+'？')) return;
+  api('/api/admin/orders/'+no+'/deliver',{method:'POST',body:JSON.stringify({account:acct})}).then(j=>{
+    if(j.ok){ toast('已发卡 '+j.order.license_key+(acct?(' · 账号 '+acct):'')); loadOrders(1); loadStats(); }
     else toast(j.message||'失败');
   });
 }
@@ -353,6 +357,7 @@ function load(p){
        <td><span class="tag ${TAGC[it.state]}">${NAMEC[it.state]}</span></td>
        <td>${fmt(it.expires_at)}</td>
        <td>${it.accounts.length?esc(it.accounts.join(', ')):'<span class="muted">—</span>'}</td>
+       <td>${it.bind_account?it.bind_account:'<span class="muted">—</span>'}</td>
        <td class="muted">${esc((it.note||'').slice(0,40))}</td>
        <td style="white-space:nowrap">
          ${it.status==='active'
@@ -361,7 +366,7 @@ function load(p){
          <button class="sm ghost" onclick="ext(${it.id})">+天数</button>
          <button class="sm ghost" onclick="act(${it.id},'unbind')">解绑</button>
          <button class="sm warn" onclick="del(${it.id})">删</button>
-       </td></tr>`).join('') || '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">暂无数据</td></tr>';
+       </td></tr>`).join('') || '<tr><td colspan="10" class="muted" style="text-align:center;padding:24px">暂无数据</td></tr>';
      pg.textContent = `第 ${page} / ${Math.max(1,Math.ceil(total/size))} 页 · 共 ${total} 条`;
    });
 }
@@ -390,7 +395,8 @@ function openGen(){ mask.classList.remove('hidden'); g_out.classList.add('hidden
 function closeGen(){ mask.classList.add('hidden'); }
 function doGen(){
   const body={plan:g_plan.value,days:parseInt(g_days.value),count:parseInt(g_count.value),
-              max_accounts:parseInt(g_max.value),note:g_note.value};
+              max_accounts:parseInt(g_max.value),note:g_note.value,
+              account:parseInt(g_acct.value||'0')||0};
   api('/api/admin/licenses',{method:'POST',body:JSON.stringify(body)}).then(j=>{
     if(!j.ok){ toast(j.message||'失败'); return; }
     g_out.classList.remove('hidden');

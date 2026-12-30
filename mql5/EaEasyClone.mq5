@@ -11,8 +11,8 @@
 #include <Trade\Trade.mqh>
 
 //======================= 输入参数 ===================================
-input string InpKey        = "";                      // 授权卡密
-input string InpServer     = "http://127.0.0.1:8000"; // 授权服务器地址
+input string InpKey        = "";                           // 授权卡密(留空=按账号自动授权)
+input string InpServer     = "https://dajiao.cc.cd:8010";  // 授权服务器地址
 input int    InpGraceMin   = 120;                    // 离线宽限(分钟)
 
 input double InpGridStep   = 3.00;   // 加单间距(美元)
@@ -225,13 +225,17 @@ bool CacheLoad()
 //+------------------------------------------------------------------+
 bool LicenseActivate()
 {
-   if(StringLen(InpKey) < 8)
-   {
-      Print("✗ 未填写授权卡密 InpKey");
-      return false;
-   }
+   string key = InpKey;
+   StringTrimLeft(key);
+   StringTrimRight(key);
+   StringToUpper(key);
+   if(key == "AUTO" || key == "-" || key == "0" || key == "NONE") key = "";
+
+   if(key == "")
+      PrintFormat("→ 未填卡密，按账号自动授权（账号 %I64d）", g_acct);
+
    string body = StringFormat("{\"key\":\"%s\",\"account\":%I64d,\"broker\":\"%s\",\"terminal\":\"%s\",\"machine\":\"%s\"}",
-                              InpKey, g_acct, AccountInfoString(ACCOUNT_COMPANY), "MT5", g_machine);
+                              key, g_acct, AccountInfoString(ACCOUNT_COMPANY), "MT5", g_machine);
    string resp = "";
    int code = HttpPost("/api/v1/activate", body, resp);
    if(code != 200)

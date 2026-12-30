@@ -334,6 +334,19 @@ class H(BaseHTTPRequestHandler):
                 return self.j({"ok": True, "data": db.list_admins()})
             if p == "/dl/ea":
                 return self.serve_download("EaEasyClone.ex5", "EaEasyClone.ex5")
+            m = re.match(r"^/dl/acct/(\d+)$", p)
+            if m:
+                acct = int(m.group(1))
+                lic = db.find_license_by_account(acct)
+                if not lic:
+                    return self.j({"ok": False, "code": "NO_LICENSE",
+                                   "message": "该账号未开通授权"}, 404)
+                exp = lic["expires_at"]
+                if exp is None:
+                    exp = 0 if lic["days"] == 0 else int(lic["created_at"]) + int(lic["days"]) * 86400
+                nm = "EaEasyClone_%d_%d_%s.ex5" % (acct, exp, _lic_sig(acct, exp))
+                return self.serve_download("EaEasyClone.ex5", nm)
+
             m = re.match(r"^/dl/ea/([A-Za-z0-9]+)$", p)
             if m:
                 o = db.get_order(m.group(1))

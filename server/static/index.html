@@ -357,7 +357,7 @@ function load(p){
        <td><span class="tag ${TAGC[it.state]}">${NAMEC[it.state]}</span></td>
        <td>${fmt(it.expires_at)}</td>
        <td>${it.accounts.length?esc(it.accounts.join(', ')):'<span class="muted">—</span>'}</td>
-       <td>${it.bind_account?it.bind_account:'<span class="muted">—</span>'}</td>
+       <td>${it.bind_account?`${it.bind_account} <a class="sm" href="/dl/acct/${it.bind_account}" style="color:#3b82f6">下载</a>`:'<span class="muted">—</span>'}</td>
        <td class="muted">${esc((it.note||'').slice(0,40))}</td>
        <td style="white-space:nowrap">
          ${it.status==='active'

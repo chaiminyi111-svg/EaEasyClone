@@ -1,0 +1,211 @@
++000c  䈈〄倃瀂态
++0018  ခ	䈐「個瀊怉쀈퀆
++0034  䈍〉瀈怇쀆
++0048  䈉々瀄怃
++0058  䈍〉瀈怇쀆
++006c  䈍〉瀈怇쀆
++0080  䈍〉瀈怇쀆
++00b4  「個瀊怉쀈퀆ಠ
++0108  ĬA「個瀊怉쀈퀆ಠ
++013c  「個瀊怉쀈퀆
++0168  「個瀊怉쀈퀆ಠ
++0190  硰 衧!顝"ꡔ#롋$졂%
++01aa  &'(ĝS「個瀊怉쀈퀆ಠ
++01e8  顃	꠹
+렰
++01fc  「個瀊怉쀈퀆ಠ
++023e   ĝC「個瀊怉쀈퀆ಠ
++0270  蠿	頵
+꠫
++0280  「個瀊怉쀈퀆ಠ
++02a4  鈑〃瀂态ಠ
++02c4  「個瀊怉쀈퀆ಠ
++02e8  鈍〆倅瀄怃ಠ
++0308  舓々瀄怃
++0340  戚「個瀊怉쀈퀆
++0368  ㈛〃瀂态ಠ
++0388  「個瀊怉쀈퀆ಠ
++03bc  「個瀊怉쀈퀆ಠ
++03e0  爧〆倅瀄怃ಠ
++0404  「個瀊怉쀈퀆
++0430  Ľ)「個瀊怉쀈퀆ಠ
++0458  ꈝ〈倇瀆怅
++0484  「個瀊怉쀈퀆ಠ
++04a8  눤《倉瀈怇쀆ಠ
++04cc  格	砳
+蠪
++04dc  》瀊怉쀈퀆
++04fc  丁	扎「個瀊怉쀈퀆
++0528  舟々瀄怃
++054c  「個瀊怉쀈퀆ಠ
++0574  「個瀊怉쀈퀆ಠ
++059c  「個瀊怉쀈퀆ಠ
++05cc  顔	ꡊ
+례
++05e0  「個瀊怉쀈퀆ಠ
++0650  ￿￿￿翿￿￿￿翿
++0666  㿰馚香香㿩
++068e  耀￿￿￿翿￿￿￿翿
++06c0  ￿￿￿翿￿￿￿翿
++06de  耀횕⸋㸑
++06f0  ￿￿￿翿￿￿￿翿
++0a2a  ☴毵䌌ರ䣞ǽ
++0b2c  114895
++0b5c  20270130
++0b8c  0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.02
++0c2c  0.05,0.05,0.06,0.06,0.07,0.07,0.08,0.08,0.09,0.1,0.15
++0cbc  0.19,0.23,0.26,0.29,0.3,0.35,0.4,0.5,0.6,0.7,0.8,0.9,1,1,2
++0d5c  Microsoft YaHei
++0dcc  ZFX-2026-SX-KEY-8842
++0e1c  ✓ 账户为【对冲模式 Hedging】｜双向网格正常
++0e7c  ⚠⚠⚠ 账户不是对冲模式！当前为【锁定模式 Netting】
++0edc  ⚠⚠⚠ 双向下单会互相抵消，只能看到一边的持仓！请换对冲账户。
++0f3c  非对冲账户，无法双向
++0f7c  账户 %I64d｜余额 %.2f｜杠杆 1:%d｜点差 %d 点
++0fdc  品种 %s｜最小手 %.2f｜手数步长 %.2f｜止损距离 %d 点
++104c  手数列表解析失败：三张表都没有有效手数
++109c  价格参数：加单间距 %.2f 美元｜单兵止盈 %.2f｜保本偏移 %.2f｜最大点差 %.2f
++111c  ★ 授权通过｜账号 %s｜到期 %s｜剩余 %d 天
++117c  ★ 授权无效｜账号 %s｜只显示面板，不会下单
++11cc  初始化完成 v2.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f
++125c  ★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担
++12bc  授权已到期，已停止交易
++12fc  ★ 授权到期，EA 已停止交易
++133c  确认已超时，已自动取消
++137c  ★ 金额止损触发｜浮亏 %.2f ≥ %.2f，全平后重新开始
++13dc  benable
++140c  bclose
++143c  已手动平仓（无需确认）
++147c  已取消平仓
++14ac  当前没有持仓
++14dc  bconfirm
++150c  请先点『一键平仓』上膛
++154c  确认已超时，请重新上膛
++158c  已确认平仓
++161c  buy limit
++164c  sell limit
++168c  buy stop
++16bc  sell stop
++16ec  buy stop limit
++172c  sell stop limit
++176c  unknown order type 
++17bc  placed
++17ec  canceled
++181c  rejected
++184c  %s (%s)
++187c   sl: %s
++18ac   tp: %s
++18dc  CTrade::PositionOpen
++192c  Invalid order type
++197c  CTrade::PositionModify
++19cc  CTrade::PositionClose
++1a1c  CTrade::OrderSend: %s [%s]
++1a7c  request %s %s position #%I64u %s at %s
++1aec  request %s %s %s at %s
++1b3c  instant %s %s position #%I64u %s at %s
++1bac  instant %s %s %s at %s
++1bfc  market %s %s position #%I64u %s
++1c5c  market %s %s %s
++1c9c  exchange %s %s position #%I64u %s
++1cfc  exchange %s %s %s
++1d3c  %s %s %s at %s
++1d7c  modify position #%I64u %s (sl: %s, tp: %s)
++1dfc  modify %s (sl: %s, tp: %s)
++1e5c  modify #%I64u at %s (sl: %s tp: %s)
++1ecc  cancel #%I64u
++1f0c  close position #%I64u by #%I64u
++1f6c  wrong action close by (#%I64u by #%I64u)
++1fdc  unknown action 
++201c  requote (%s/%s)
++205c  done at %s
++20cc  done partially %s at %s
++211c  done partially %s
++215c  common error
++219c  timeout
++21cc  invalid request
++220c  invalid volume
++224c  invalid price
++228c  invalid stops
++22cc  trade disabled
++230c  market closed
++234c  not enough money
++238c  price changed
++23cc  off quotes
++240c  invalid expiration
++245c  order changed
++249c  too many requests
++24dc  no changes
++251c  auto trading disabled by server
++257c  auto trading disabled by client
++25dc  locked
++260c  frozen
++263c  invalid fill
++267c  no connection
++26bc  only real
++26ec  limit orders
++272c  limit volume
++276c  position closed
++27ac  invalid order
++27ec  close order already exists
++284c  limit positions
++288c  unknown retcode 
++28cc  CTrade::ExpirationCheck: Unknown expiration type
++294c  CTrade::OrderTypeCheck: Invalid order type
++29cc  %s: MQL5 program is stopped. Trading is disabled
++2a5c  休市，暂停开仓
++2a8c  点差 %.2f 过大，暂停开仓
++2acc  保证金计算失败
++2afc  可用保证金不足，跳过加仓
++2b3c  下单失败 %d %s
++2b7c  ★ %s 第1档 → %.2f 手
++2c2c  ⚠ %s 档位校正：计数器 %d，实际持仓 %d（有残留单）
++2cbc  ★ 多 第%d档 → %.2f 手 @%.2f
++2d3c  ★ 空 第%d档 → %.2f 手 @%.2f
++2d8c  平仓失败 #%s：%d %s
++2dcc  平仓失败 %d 单（%d %s）
++2e0c  ★ 休市中，已暂停平仓尝试，%s 后再试
++2e5c  ★ 同向配对｜%s 第%d轮｜顺向 %.2f｜保护单浮盈 %+.2f｜带走 %d 笔(最远%.1f美元,亏%.2f)｜净 %+.2f｜剩 %d 单
++30ec  hdrac
++311c  title
++314c  EaEasy v2.0
++31bc  · 间距 %.2f
++321c  strip
++329c  state
++3abc  barbg
++3aec  barfg
++3b1c  暂停 EA
++3c9c  %s · 余%d天
++3ccc  层 %d/%d · 止损%s · 配对%d
++3d1c  层 %d/%d · 止损%s
++3d7c  今日 %d 单
++3dac  %+.2f
++3ddc  %.2f / %.2f
++3e1c  %.2f / 未设
++3e4c  开始 EA
++3edc  确认 %d
++3f0c  权益 %s   可用 %s
++3f4c  已上膛：%d 秒内点『确认』平掉全部 %d 单
++3f9c  浮亏 %s
++3fcc  ● 已开启
++3ffc  ● 已关闭
++411c  启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次
++41ac  多 保护 %.2f手@%.2f 还差 %.2f
++41fc  多 层数 %d/%d 未启动
++429c      最亏 %.2f · 保护浮盈 %+.2f
++431c  空 保护 %.2f手@%.2f 还差 %.2f
++436c  空 层数 %d/%d 未启动
++440c  休市中，无法平仓
++443c  算法交易未开启，无法平仓
++447c  ★ 平仓被拒：算法交易(Algo Trading)总开关未开启
++44dc  手动一键平仓｜共 %d 单
++451c  ，EA 已停止（点『开始 EA』恢复）
++4554  騨⽫놜麖룛欵䃐ￔExperts\_build_grp114895_n1.mq5
++4744  듻ꖐ鼏阞뒃䵹奿瓹Include\Trade\Trade.mqh
++67c0  ၳ떩ተ蔢時㱡Խ稱ჹ겕犟豣ﺒ೤ݓ츯၉햙ዦ鐥꫞巪๻赱嶦
++67f4  韊鑗娱Სᵑ䛑჻鶹ቯ豝꫎ಯߑ휣玗ﻆ㓣ᬥ
++681c  떙徧ꄓﬞ糙赈㦧ဗ谋ኄ訠㓡絢Ꜧ璵
++6840  拘ꔔ⧖獠愤귞ዠ舦ꛂᲣꯃぃ掘㚟빂璣ཱི⫶뷫ዮ鰣껂앓
++7070  ㌳㌳㌳㿣ā
++70a4  팙葠䪰䣟ǽ
++7440  āāāāāāāā
++749e  㿰㌳㌳㌳㿣

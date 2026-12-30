@@ -1,11 +1,12 @@
 //+------------------------------------------------------------------+
 //|  EaEasyClone.mq5                                                 |
-//|  同向网格 EA v2.0 —— 商业授权版（账号绑定 + 到期日）                  |
+//|  双向网格 EA v2.0 —— 商业授权版（账号绑定 + 到期日）                  |
+//|  行为对齐原版 EaEasy 2.0（内存抓取实证，见 docs/原版真实逻辑_内存抓取.md）|
 //+------------------------------------------------------------------+
 #property copyright "EaEasyClone"
 #property link      ""
 #property version   "2.00"
-#property description "EaEasy v2.0 ｜ 同向配对平仓 + 授权绑定账号+到期日"
+#property description "EaEasy v2.0 ｜ 双向网格 + 同向配对平仓 + 授权绑定账号+到期日"
 
 #include <Trade\Trade.mqh>
 
@@ -18,12 +19,20 @@ input double InpGridStep   = 3.00;   // 加单间距(美元)
 input int    InpMaxLevels  = 38;     // 最大层数
 input bool   InpOver       = true;   // 超限后继续加仓
 input double InpSingleTP   = 1.00;   // 单兵止盈
-input double InpBreakeven  = 1.00;   // 保本偏移
+input double InpBreakeven  = 1.00;   // 保本偏移(整组加权均价±)
 input double InpMaxSpread  = 0.60;   // 最大点差
-input double InpFirstLot   = 0.01;   // 首单手数
-input double InpLastLot    = 2.00;   // 末档手数
+input double InpFirstLot   = 0.01;   // 首单手数(仅显示)
+input double InpLastLot    = 2.00;   // 末档手数(仅显示)
 input double InpLotMult    = 1.0;    // 手数倍数
-input int    InpMagic      = 20261229; // 魔术号
+
+input double InpMoneySL    = 0.0;    // 止损金额(0=关，与原版一致)
+input bool   InpPairOn     = true;   // 同向配对
+input int    InpPairStart  = 3;      // 配对启动档
+input double InpPairTrigger= 5.00;   // 配对触发金额(美元)
+input double InpPairLot    = 0.01;   // 保护单手数
+input int    InpArmSec     = 15;     // 一键平仓上膛秒数
+
+input int    InpMagic      = 0;      // 魔术号(原版=0，靠 comment 认单)
 input int    InpSlippage   = 30;     // 滑点(点)
 
 //======================= 全局状态 ===================================
@@ -38,6 +47,26 @@ long   g_acct    = 0;
 string g_machine = "";      // 设备码
 int    g_levels  = 38;      // 实际层数
 string PFX       = "EEC_";
+
+// —— 原版行为状态 ——
+int    g_cntBuy  = 0;       // 多方向档位计数器
+int    g_cntSell = 0;       // 空方向档位计数器
+int    g_pairRounds = 0;    // 已配对次数
+bool   g_paused  = false;   // 暂停 EA
+bool   g_armed   = false;   // 一键平仓已上膛
+long   g_armUntil= 0;       // 上膛失效时间
+int    g_today   = 0;       // 今日开仓单数
+long   g_dayStamp= 0;
+int    g_slow    = 0;       // 低频刷新计数
+
+struct PosInfo
+{
+   ulong  tk;
+   double px;
+   double lot;
+   double profit;
+   string cmt;
+};
 
 //+------------------------------------------------------------------+
 //| 工具: JSON 取值                                                    |
@@ -237,7 +266,6 @@ bool LicenseHeartbeat()
    int code = HttpPost("/api/v1/heartbeat", body, resp);
    if(code != 200)
    {
-      // 网络不通 → 走离线宽限
       long offline = (long)TimeCurrent() - g_lastOk;
       if(InpGraceMin > 0 && offline < (long)InpGraceMin * 60) return true;
       Print("✗ 心跳失败且超过离线宽限");
@@ -266,7 +294,6 @@ bool LicenseInit()
 
    if(LicenseActivate()) return true;
 
-   // 激活失败 → 用本地缓存（离线宽限）
    if(CacheLoad())
    {
       if(g_acct != AccountInfoInteger(ACCOUNT_LOGIN))
@@ -285,12 +312,9 @@ bool LicenseInit()
 }
 
 //+------------------------------------------------------------------+
-//| 手数阶梯                                                            |
-//+------------------------------------------------------------------+
-//| 手数阶梯                                                            |
-//+------------------------------------------------------------------+
-//| 原版 EaEasy 2.0 的 38 档基础手数（与客户/官方仓位计算器同一张表）      |
+//| 手数阶梯：原版 EaEasy 2.0 的 38 档基础手数                          |
 //| 1 档 0.01 → 38 档 2.00，合计 10.54 手（未乘倍数）                     |
+//+------------------------------------------------------------------+
 double BASE_LOTS[38] =
 {
    0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.01,0.02,0.02,0.02,0.02,       // 1-12
@@ -302,7 +326,6 @@ double LotForTier(int tier)
 {
    if(tier < 1) tier = 1;
    int idx = tier - 1;
-   int mn_idx = 0;
    if(idx > 37) idx = 37;                                  // 超过 38 档：按末档继续加
    double lot = BASE_LOTS[idx] * InpLotMult;
 
@@ -317,33 +340,114 @@ double LotForTier(int tier)
 }
 
 //+------------------------------------------------------------------+
-//| 持仓扫描                                                            |
+//| 认单：原版 magic = 0，靠 comment 识别                                |
+//|   首单 / 加多N / 加空N / 保护多 / 保护空                            |
 //+------------------------------------------------------------------+
-void ScanPos(int &nbuy, int &nsell, double &lowBuy, double &highSell, double &profit)
+bool IsEaCmt(const string c)
 {
-   nbuy = 0; nsell = 0; profit = 0.0;
-   lowBuy = 0; highSell = 0;
+   if(c == "首单")   return true;
+   if(c == "保护多") return true;
+   if(c == "保护空") return true;
+   if(StringFind(c, "加多") == 0) return true;
+   if(StringFind(c, "加空") == 0) return true;
+   return false;
+}
+
+string TierCmt(bool isBuy, int tier)
+{
+   if(tier <= 1) return "首单";
+   return StringFormat("%s%d", isBuy ? "加多" : "加空", tier);
+}
+
+//+------------------------------------------------------------------+
+//| 持仓扫描（按 comment 认单）                                          |
+//+------------------------------------------------------------------+
+void Collect(PosInfo &buys[], PosInfo &sells[])
+{
+   ArrayResize(buys, 0);
+   ArrayResize(sells, 0);
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong tk = PositionGetTicket(i);
       if(tk == 0) continue;
       if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
+      string cmt = PositionGetString(POSITION_COMMENT);
+      if(!IsEaCmt(cmt)) continue;
 
-      long   type = PositionGetInteger(POSITION_TYPE);
-      double op   = PositionGetDouble(POSITION_PRICE_OPEN);
-      profit += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      PosInfo p;
+      p.tk     = tk;
+      p.px     = PositionGetDouble(POSITION_PRICE_OPEN);
+      p.lot    = PositionGetDouble(POSITION_VOLUME);
+      p.profit = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      p.cmt    = cmt;
 
-      if(type == POSITION_TYPE_BUY)
+      if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)
       {
-         nbuy++;
-         if(lowBuy == 0 || op < lowBuy) lowBuy = op;
+         int n = ArraySize(buys); ArrayResize(buys, n + 1); buys[n] = p;
       }
       else
       {
-         nsell++;
-         if(highSell == 0 || op > highSell) highSell = op;
+         int n = ArraySize(sells); ArrayResize(sells, n + 1); sells[n] = p;
       }
+   }
+}
+
+double SumProfit(PosInfo &arr[])
+{
+   double s = 0;
+   for(int i = 0; i < ArraySize(arr); i++) s += arr[i].profit;
+   return s;
+}
+
+double SumLot(PosInfo &arr[])
+{
+   double s = 0;
+   for(int i = 0; i < ArraySize(arr); i++) s += arr[i].lot;
+   return s;
+}
+
+double WeightedAvg(PosInfo &arr[])
+{
+   double vol = 0, sum = 0;
+   for(int i = 0; i < ArraySize(arr); i++) { vol += arr[i].lot; sum += arr[i].px * arr[i].lot; }
+   if(vol <= 0) return 0;
+   return sum / vol;
+}
+
+double LowPrice(PosInfo &arr[])
+{
+   double v = 0;
+   for(int i = 0; i < ArraySize(arr); i++) if(v == 0 || arr[i].px < v) v = arr[i].px;
+   return v;
+}
+
+double HighPrice(PosInfo &arr[])
+{
+   double v = 0;
+   for(int i = 0; i < ArraySize(arr); i++) if(v == 0 || arr[i].px > v) v = arr[i].px;
+   return v;
+}
+
+//+------------------------------------------------------------------+
+//| 档位校正：计数器 vs 实际持仓                                          |
+//+------------------------------------------------------------------+
+void SyncCounters(PosInfo &buys[], PosInfo &sells[])
+{
+   int nb = 0, ns = 0;
+   for(int i = 0; i < ArraySize(buys);  i++) if(buys[i].cmt  != "保护多" && buys[i].cmt  != "保护空") nb++;
+   for(int i = 0; i < ArraySize(sells); i++) if(sells[i].cmt != "保护多" && sells[i].cmt != "保护空") ns++;
+
+   if(nb != g_cntBuy)
+   {
+      if(nb > 0 && g_cntBuy > 0)
+         PrintFormat("⚠ %s 档位校正：计数器 %d，实际持仓 %d（有残留单）", "多", g_cntBuy, nb);
+      g_cntBuy = nb;
+   }
+   if(ns != g_cntSell)
+   {
+      if(ns > 0 && g_cntSell > 0)
+         PrintFormat("⚠ %s 档位校正：计数器 %d，实际持仓 %d（有残留单）", "空", g_cntSell, ns);
+      g_cntSell = ns;
    }
 }
 
@@ -356,66 +460,182 @@ void OpenTier(bool isBuy, int tier)
    int dg = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    double px = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double tp = NormalizeDouble(isBuy ? px + InpSingleTP : px - InpSingleTP, dg);
-   string cmt = StringFormat("EEC_%s_T%d", isBuy ? "B" : "S", tier);
+   string cmt = TierCmt(isBuy, tier);
 
    bool ok = isBuy ? g_trade.Buy(lot, _Symbol, 0.0, 0.0, tp, cmt)
                    : g_trade.Sell(lot, _Symbol, 0.0, 0.0, tp, cmt);
    if(ok)
+   {
       PrintFormat("★ %s 第%d档 → %.2f 手 @%.2f", isBuy ? "多" : "空", tier, lot, px);
+      if(isBuy) g_cntBuy = tier; else g_cntSell = tier;
+   }
    else
-      PrintFormat("✗ %s 第%d档 失败 %d %s", isBuy ? "多" : "空", tier,
-                  g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      PrintFormat("下单失败 %d %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
 }
 
 //+------------------------------------------------------------------+
 //| 全平                                                                |
 //+------------------------------------------------------------------+
-void CloseAll()
+int CloseAll()
 {
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
-   {
-      ulong tk = PositionGetTicket(i);
-      if(tk == 0) continue;
-      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
-      g_trade.PositionClose(tk);
-   }
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+   int n = 0, fail = 0;
+   for(int i = 0; i < ArraySize(buys); i++)
+      if(g_trade.PositionClose(buys[i].tk)) n++;
+      else { fail++; PrintFormat("平仓失败 #%I64u：%d %s", buys[i].tk, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()); }
+   for(int i = 0; i < ArraySize(sells); i++)
+      if(g_trade.PositionClose(sells[i].tk)) n++;
+      else { fail++; PrintFormat("平仓失败 #%I64u：%d %s", sells[i].tk, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()); }
+   if(fail > 0) PrintFormat("平仓失败 %d 单（%d %s）", fail, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+   return n;
 }
 
 //+------------------------------------------------------------------+
-//| 保本处理                                                            |
+//| 整组加权均价保本止盈（把 TP 刷到组内每一单）                          |
+//|   单子 = 单兵止盈；多单 = 加权均价 ± 保本偏移                        |
 //+------------------------------------------------------------------+
-void ManageBreakeven()
+void ManageGroupTP()
 {
-   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
    int dg = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
 
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   if(ArraySize(buys) > 0)
    {
-      ulong tk = PositionGetTicket(i);
-      if(tk == 0) continue;
-      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
-
-      long   type = PositionGetInteger(POSITION_TYPE);
-      double op   = PositionGetDouble(POSITION_PRICE_OPEN);
-      double sl   = PositionGetDouble(POSITION_SL);
-      double tp   = PositionGetDouble(POSITION_TP);
-
-      if(type == POSITION_TYPE_BUY)
+      double tp;
+      if(ArraySize(buys) == 1) tp = buys[0].px + InpSingleTP;
+      else                     tp = WeightedAvg(buys) + InpBreakeven;
+      tp = NormalizeDouble(tp, dg);
+      for(int i = 0; i < ArraySize(buys); i++)
       {
-         if(bid - op >= InpBreakeven && (sl < op - 1e-9 || sl == 0))
-            g_trade.PositionModify(tk, NormalizeDouble(op, dg), tp);
+         if(!PositionSelectByTicket(buys[i].tk)) continue;
+         double cur = PositionGetDouble(POSITION_TP);
+         if(MathAbs(cur - tp) < point * 2) continue;
+         g_trade.PositionModify(buys[i].tk, PositionGetDouble(POSITION_SL), tp);
       }
-      else
+   }
+
+   if(ArraySize(sells) > 0)
+   {
+      double tp;
+      if(ArraySize(sells) == 1) tp = sells[0].px - InpSingleTP;
+      else                      tp = WeightedAvg(sells) - InpBreakeven;
+      tp = NormalizeDouble(tp, dg);
+      for(int i = 0; i < ArraySize(sells); i++)
       {
-         if(op - ask >= InpBreakeven && (sl > op + 1e-9 || sl == 0))
-            g_trade.PositionModify(tk, NormalizeDouble(op, dg), tp);
+         if(!PositionSelectByTicket(sells[i].tk)) continue;
+         double cur = PositionGetDouble(POSITION_TP);
+         if(MathAbs(cur - tp) < point * 2) continue;
+         g_trade.PositionModify(sells[i].tk, PositionGetDouble(POSITION_SL), tp);
       }
    }
 }
 
+//+------------------------------------------------------------------+
+//| 同向配对：顺向（盈利侧）开保护单，用保护单浮盈带走对侧最亏的单          |
+//+------------------------------------------------------------------+
+void OpenProtect(bool isBuy)
+{
+   double lot = InpPairLot;
+   double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   double mn   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   if(step <= 0) step = 0.01;
+   lot = MathFloor(lot / step + 1e-9) * step;
+   if(lot < mn) lot = mn;
+
+   double px = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   bool ok = isBuy ? g_trade.Buy(lot, _Symbol, 0.0, 0.0, 0.0, "保护多")
+                   : g_trade.Sell(lot, _Symbol, 0.0, 0.0, 0.0, "保护空");
+   if(ok) PrintFormat("★ 保护单 %s %.2f 手 @%.2f", isBuy ? "多" : "空", lot, px);
+   else   PrintFormat("保护单失败 %d %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+}
+
+void SortByProfitAsc(PosInfo &arr[])
+{
+   int n = ArraySize(arr);
+   for(int i = 0; i < n - 1; i++)
+      for(int j = i + 1; j < n; j++)
+         if(arr[j].profit < arr[i].profit)
+         {
+            PosInfo t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+         }
+}
+
+void TryPair(bool isBuy, PosInfo &mine[], PosInfo &other[])
+{
+   int nm = ArraySize(mine);
+   if(nm < InpPairStart) return;
+
+   string pcmt = isBuy ? "保护多" : "保护空";
+   int pi = -1;
+   for(int i = 0; i < nm; i++) if(mine[i].cmt == pcmt) { pi = i; break; }
+
+   if(pi < 0) { OpenProtect(isBuy); return; }
+
+   double pf = mine[pi].profit;
+   if(pf < InpPairTrigger) return;
+
+   // 对侧按浮亏从大到小
+   PosInfo cand[];
+   ArrayResize(cand, 0);
+   for(int i = 0; i < ArraySize(other); i++)
+   {
+      if(other[i].cmt == "保护多" || other[i].cmt == "保护空") continue;
+      int n = ArraySize(cand); ArrayResize(cand, n + 1); cand[n] = other[i];
+   }
+   if(ArraySize(cand) == 0) return;
+   SortByProfitAsc(cand);
+
+   double cur = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_BID) : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   double loss = 0, maxDist = 0;
+   int cnt = 0;
+   for(int i = 0; i < ArraySize(cand); i++)
+   {
+      if(pf + loss + cand[i].profit <= 0) break;      // 净额必须为正
+      loss += cand[i].profit;
+      double d = MathAbs(cand[i].px - cur);
+      if(d > maxDist) maxDist = d;
+      cnt++;
+   }
+   if(cnt == 0) return;
+
+   for(int i = 0; i < cnt; i++) g_trade.PositionClose(cand[i].tk);
+   g_trade.PositionClose(mine[pi].tk);
+
+   g_pairRounds++;
+   int left = ArraySize(cand) - cnt;
+   PrintFormat("★ 同向配对｜%s 第%d轮｜顺向 %.2f｜保护单浮盈 %+.2f｜带走 %d 笔(最远%.1f美元,亏%.2f)｜净 %+.2f｜剩 %d 单",
+               isBuy ? "多" : "空", g_pairRounds, mine[pi].lot, pf, cnt, maxDist, loss, pf + loss, left);
+}
+
+void ManagePair()
+{
+   if(!InpPairOn) return;
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+   TryPair(true,  buys,  sells);
+   TryPair(false, sells, buys);
+}
+
+//+------------------------------------------------------------------+
+//| 金额止损                                                            |
+//+------------------------------------------------------------------+
+void ManageMoneySL()
+{
+   if(InpMoneySL <= 0) return;
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+   double pf = SumProfit(buys) + SumProfit(sells);
+   if(pf > -InpMoneySL) return;
+
+   PrintFormat("★ 金额止损触发｜浮亏 %.2f ≥ %.2f，全平后重新开始", pf, InpMoneySL);
+   CloseAll();
+   g_cntBuy = 0; g_cntSell = 0;
+}
+
+//+------------------------------------------------------------------+
 //| 网格主逻辑                                                          |
 //+------------------------------------------------------------------+
 void ManageGrid()
@@ -424,32 +644,74 @@ void ManageGrid()
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double spread = ask - bid;
 
-   int nbuy, nsell;
-   double lowBuy, highSell, profit;
-   ScanPos(nbuy, nsell, lowBuy, highSell, profit);
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+   SyncCounters(buys, sells);
+
+   ManageMoneySL();
+   ManageGroupTP();
+   ManagePair();
 
    // 点差保护
-   if(spread > InpMaxSpread) return;
+   if(spread > InpMaxSpread)
+   {
+      PrintFormat("点差 %.2f 过大，暂停开仓", spread);
+      return;
+   }
+   // 休市保护
+   if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL)
+   {
+      Print("休市，暂停开仓");
+      return;
+   }
 
-   // 多单
-   if(nbuy == 0)
+   // 多方向
+   if(g_cntBuy == 0)
       OpenTier(true, 1);
-   else if(bid <= lowBuy - InpGridStep)
+   else
    {
-      int next = nbuy + 1;
-      if(next <= InpMaxLevels || InpOver) OpenTier(true, next);
+      double low = LowPrice(buys);
+      if(low > 0 && bid <= low - InpGridStep)
+      {
+         int next = g_cntBuy + 1;
+         if(next <= InpMaxLevels || InpOver) OpenTier(true, next);
+      }
    }
 
-   // 空单
-   if(nsell == 0)
+   // 空方向
+   if(g_cntSell == 0)
       OpenTier(false, 1);
-   else if(ask >= highSell + InpGridStep)
+   else
    {
-      int next = nsell + 1;
-      if(next <= InpMaxLevels || InpOver) OpenTier(false, next);
+      double high = HighPrice(sells);
+      if(high > 0 && ask >= high + InpGridStep)
+      {
+         int next = g_cntSell + 1;
+         if(next <= InpMaxLevels || InpOver) OpenTier(false, next);
+      }
    }
+}
 
-   ManageBreakeven();
+//+------------------------------------------------------------------+
+//| 今日单数                                                            |
+//+------------------------------------------------------------------+
+void CalcToday()
+{
+   long dayStart = (long)TimeCurrent() - ((long)TimeCurrent() % 86400);
+   if(g_dayStamp != dayStart) { g_dayStamp = dayStart; g_today = 0; }
+   if(!HistorySelect((datetime)dayStart, TimeCurrent())) return;
+   int total = HistoryDealsTotal();
+   int cnt = 0;
+   for(int i = 0; i < total; i++)
+   {
+      ulong tk = HistoryDealGetTicket(i);
+      if(tk == 0) continue;
+      if(HistoryDealGetString(tk, DEAL_SYMBOL) != _Symbol) continue;
+      if(HistoryDealGetInteger(tk, DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
+      if(!IsEaCmt(HistoryDealGetString(tk, DEAL_COMMENT))) continue;
+      cnt++;
+   }
+   g_today = cnt;
 }
 
 //+------------------------------------------------------------------+
@@ -472,72 +734,140 @@ void Lbl(const string name, int x, int y, const string text, color c, int size =
    ObjectSetInteger(0, obj, OBJPROP_COLOR, c);
 }
 
+void Btn(const string name, int x, int y, int w, int h, const string text, color bg, color fg)
+{
+   string obj = PFX + name;
+   if(ObjectFind(0, obj) < 0)
+   {
+      ObjectCreate(0, obj, OBJ_BUTTON, 0, 0, 0);
+      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
+      ObjectSetInteger(0, obj, OBJPROP_XSIZE, w);
+      ObjectSetInteger(0, obj, OBJPROP_YSIZE, h);
+      ObjectSetString(0, obj, OBJPROP_FONT, "Microsoft YaHei");
+      ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 9);
+      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, false);
+   }
+   ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, obj, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, obj, OBJPROP_COLOR, fg);
+}
+
 void PanelUpdate()
 {
-   int nbuy, nsell;
-   double lowBuy, highSell, profit;
-   ScanPos(nbuy, nsell, lowBuy, highSell, profit);
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+
+   double pfBuy  = SumProfit(buys);
+   double pfSell = SumProfit(sells);
+   double pfAll  = pfBuy + pfSell;
 
    color cAuth = g_auth ? clrLime : clrTomato;
    string sAuth = g_auth
                   ? StringFormat("授权有效 ｜ %s ｜ 余 %d 天", g_plan, g_days)
                   : "授权无效 ｜ 只显示面板，不会下单";
 
-   Lbl("title", 12, 14, "EaEasy v2.0 ｜ 同向网格", clrWhite, 11);
+   Lbl("title", 12, 14, "EaEasy v2.0 ｜ 双向网格", clrWhite, 11);
    Lbl("auth",  12, 40, sAuth, cAuth, 10);
-   Lbl("acct",  12, 62, StringFormat("账户 %I64d ｜ 余额 %.2f ｜ 净值 %.2f",
-                                     g_acct, AccountInfoDouble(ACCOUNT_BALANCE),
-                                     AccountInfoDouble(ACCOUNT_EQUITY)), clrSilver, 9);
-   Lbl("grid",  12, 82, StringFormat("%s ｜ 多 %d 档 ｜ 空 %d 档 ｜ 浮动 %.2f",
-                                     _Symbol, nbuy, nsell, profit), clrSilver, 9);
-   Lbl("step",  12, 102, StringFormat("间距 %.2f ｜ 单兵止盈 %.2f ｜ 最大层数 %d ｜ 首单 %.2f",
-                                      InpGridStep, InpSingleTP, InpMaxLevels, InpFirstLot), clrGray, 9);
+   Lbl("acct",  12, 62, StringFormat("账户 %I64d ｜ 权益 %s ｜ 可用 %s",
+                                     g_acct,
+                                     DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2),
+                                     DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2)), clrSilver, 9);
+   Lbl("grid",  12, 82, StringFormat("%s · 间距 %.2f ｜ 多 %d/%d ｜ 空 %d/%d ｜ 今日 %d 单",
+                                     _Symbol, InpGridStep, g_cntBuy, InpMaxLevels, g_cntSell, InpMaxLevels, g_today), clrSilver, 9);
+   Lbl("sl",    12, 102, StringFormat("层 %d/%d · 止损%s · 配对%d ｜ 浮亏 %s",
+                                      g_cntBuy + g_cntSell, InpMaxLevels * 2,
+                                      (InpMoneySL > 0 ? DoubleToString(InpMoneySL, 2) : "未设"),
+                                      g_pairRounds, DoubleToString(pfAll, 2)), clrGray, 9);
+   Lbl("pair",  12, 122, StringFormat("启动 %d 档 · 触发 %.2f 美元 · 已配对 %d 次",
+                                      InpPairStart, InpPairTrigger, g_pairRounds), clrGray, 9);
 
-   // 一键平仓按钮
-   string btn = PFX + "btn_close";
-   if(ObjectFind(0, btn) < 0)
+   // 保护单状态行
+   string sBuy = "", sSell = "";
+   for(int i = 0; i < ArraySize(buys); i++)
+      if(buys[i].cmt == "保护多")
+         sBuy = StringFormat("多 保护 %.2f手@%.2f 还差 %.2f", buys[i].lot, buys[i].px,
+                             MathMax(0.0, InpPairTrigger - buys[i].profit));
+   for(int i = 0; i < ArraySize(sells); i++)
+      if(sells[i].cmt == "保护空")
+         sSell = StringFormat("空 保护 %.2f手@%.2f 还差 %.2f", sells[i].lot, sells[i].px,
+                              MathMax(0.0, InpPairTrigger - sells[i].profit));
+   if(sBuy == "")  sBuy  = StringFormat("多 层数 %d/%d 未启动", g_cntBuy, InpPairStart);
+   if(sSell == "") sSell = StringFormat("空 层数 %d/%d 未启动", g_cntSell, InpPairStart);
+   Lbl("pb", 12, 142, sBuy,  clrKhaki, 9);
+   Lbl("ps", 12, 162, sSell, clrKhaki, 9);
+
+   Lbl("state", 12, 182, StringFormat("多 %.2f ｜ 空 %.2f", pfBuy, pfSell), clrSilver, 9);
+
+   // 按钮：一键平仓 / 确认 / 暂停
+   Btn("btn_close", 12, 206, 118, 26, "一键平仓", clrFireBrick, clrWhite);
+   if(g_armed)
    {
-      ObjectCreate(0, btn, OBJ_BUTTON, 0, 0, 0);
-      ObjectSetInteger(0, btn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-      ObjectSetInteger(0, btn, OBJPROP_XDISTANCE, 12);
-      ObjectSetInteger(0, btn, OBJPROP_YDISTANCE, 124);
-      ObjectSetInteger(0, btn, OBJPROP_XSIZE, 118);
-      ObjectSetInteger(0, btn, OBJPROP_YSIZE, 26);
-      ObjectSetString(0, btn, OBJPROP_FONT, "Microsoft YaHei");
-      ObjectSetInteger(0, btn, OBJPROP_FONTSIZE, 9);
-      ObjectSetInteger(0, btn, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, btn, OBJPROP_STATE, false);
+      int left = (int)(g_armUntil - (long)TimeCurrent());
+      if(left < 0) left = 0;
+      Btn("btn_confirm", 138, 206, 96, 26, StringFormat("确认 %d", left), clrCrimson, clrWhite);
    }
-   ObjectSetString(0, btn, OBJPROP_TEXT, "手动一键平仓");
-   ObjectSetInteger(0, btn, OBJPROP_BGCOLOR, clrFireBrick);
-   ObjectSetInteger(0, btn, OBJPROP_COLOR, clrWhite);
+   else if(ObjectFind(0, PFX + "btn_confirm") >= 0)
+      ObjectDelete(0, PFX + "btn_confirm");
+
+   Btn("btn_pause", 12, 238, 118, 26, g_paused ? "开始 EA" : "暂停 EA",
+       g_paused ? clrSeaGreen : clrDimGray, clrWhite);
 }
 
 //+------------------------------------------------------------------+
-//| 一键平仓（面板按钮）                                                        |
+//| 一键平仓（两步：上膛 → 确认）                                        |
 //+------------------------------------------------------------------+
-void CloseAllManual()
+void ArmClose()
 {
-   int n = 0;
-   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+   int n = ArraySize(buys) + ArraySize(sells);
+   if(n == 0) { Print("当前没有持仓"); return; }
+
+   g_armed = true;
+   g_armUntil = (long)TimeCurrent() + InpArmSec;
+   PrintFormat("已上膛：%d 秒内点『确认』平掉全部 %d 单", InpArmSec, n);
+   PanelUpdate();
+}
+
+void ConfirmClose()
+{
+   if(!g_armed) { Print("请先点『一键平仓』上膛"); return; }
+   if((long)TimeCurrent() > g_armUntil)
    {
-      ulong tk = PositionGetTicket(i);
-      if(tk == 0) continue;
-      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;
-      if(g_trade.PositionClose(tk)) n++;
-      else PrintFormat("平仓失败 #%I64u：%d %s", tk, g_trade.ResultRetcode(),
-                       g_trade.ResultRetcodeDescription());
+      g_armed = false;
+      Print("确认已超时，请重新上膛");
+      return;
    }
+   g_armed = false;
+   int n = CloseAll();
    PrintFormat("手动一键平仓｜共 %d 单", n);
+   Print("已确认平仓");
+   g_cntBuy = 0; g_cntSell = 0;
+   PanelUpdate();
 }
 
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
 {
-   if(id == CHARTEVENT_OBJECT_CLICK && sparam == PFX + "btn_close")
+   if(id != CHARTEVENT_OBJECT_CLICK) return;
+
+   if(sparam == PFX + "btn_close")
    {
       ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
-      CloseAllManual();
+      ArmClose();
+   }
+   else if(sparam == PFX + "btn_confirm")
+   {
+      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      ConfirmClose();
+   }
+   else if(sparam == PFX + "btn_pause")
+   {
+      ObjectSetInteger(0, sparam, OBJPROP_STATE, false);
+      g_paused = !g_paused;
+      if(g_paused) Print("暂停 EA");
+      else         Print("开始 EA");
       PanelUpdate();
    }
 }
@@ -554,10 +884,11 @@ int OnInit()
 {
    g_levels = MathMax(1, InpMaxLevels);
 
-   // 对冲账户检查
    if((ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
    {
-      Print("✗ 需要【对冲模式 Hedging】账户，当前为净额模式");
+      Print("⚠⚠⚠ 账户不是对冲模式！当前为【锁定模式 Netting】");
+      Print("⚠⚠⚠ 双向下单会互相抵消，只能看到一边的持仓！请换对冲账户。");
+      Print("非对冲账户，无法双向");
       return INIT_FAILED;
    }
    Print("✓ 账户为【对冲模式 Hedging】｜双向网格正常");
@@ -586,11 +917,19 @@ int OnInit()
 
    PrintFormat("初始化完成 v2.0｜阶梯 %d 档｜倍数 %.1f｜首单 %.2f 手｜末档 %.2f 手｜间距 %.2f",
                g_levels, InpLotMult, InpFirstLot, InpLastLot, InpGridStep);
-   if(0 < 1)
+   if(InpMoneySL <= 0)
       Print("★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担");
+   else
+      PrintFormat("★ 金额止损：%.2f", InpMoneySL);
 
+   // 重启后恢复计数器（按实际持仓）
+   PosInfo buys[], sells[];
+   Collect(buys, sells);
+   SyncCounters(buys, sells);
+
+   CalcToday();
    PanelUpdate();
-   EventSetTimer(60);
+   EventSetTimer(1);
    return INIT_SUCCEEDED;
 }
 
@@ -604,11 +943,20 @@ void OnDeinit(const int reason)
 }
 
 //+------------------------------------------------------------------+
-//| OnTimer —— 心跳 + 面板                                              |
+//| OnTimer —— 心跳 + 上膛倒计时 + 面板                                   |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
-   if(g_token != "")
+   if(g_armed && (long)TimeCurrent() > g_armUntil)
+   {
+      g_armed = false;
+      Print("确认已超时，已自动取消");
+   }
+
+   g_slow++;
+   if(g_slow >= 30) { g_slow = 0; CalcToday(); }
+
+   if(g_slow == 1 && g_token != "")
    {
       bool ok = LicenseHeartbeat();
       if(!ok && g_auth)
@@ -631,6 +979,7 @@ void OnTimer()
 void OnTick()
 {
    if(!g_auth) return;
+   if(g_paused) return;
    ManageGrid();
 }
 //+------------------------------------------------------------------+

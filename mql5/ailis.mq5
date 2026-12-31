@@ -40,7 +40,7 @@ const double 最大点差     = 0.60;     // 最大点差
 const int    配对启动档   = 15;       // 配对启动档（原版实证）
 const double 配对触发     = 2.00;     // 配对触发金额（原版实证）
 const double 保护单手数   = 0.01;     // 保护单手数
-const int    上膛秒数     = 20;       // 一键平仓上膛秒数
+const int    上膛秒数     = 5;        // 一键平仓上膛秒数（原版 b079*5 = 1*5 = 5 秒）
 const int    滑点         = 30;       // 滑点(点)
 const double 手数倍数     = 1.0;      // 手数倍数
 const double 首单手数     = 0.01;     // 仅显示
@@ -664,6 +664,19 @@ void OpenTier(bool isBuy, int tier)
 }
 
 //+------------------------------------------------------------------+
+//| 休市中重试提示（原版 asm 0x1fd48df23c0，60 秒节流）                  |
+//+------------------------------------------------------------------+
+void MarketClosedNotice()
+{
+   static long nextOk = 0;
+   long now = (long)TimeCurrent();
+   if(now >= nextOk)
+      PrintFormat("★ 休市中，已暂停平仓尝试，%s 后再试",
+                  TimeToString((datetime)(now + 60), TIME_MINUTES));
+   nextOk = now + 60;
+}
+
+//+------------------------------------------------------------------+
 //| 全平                                                                |
 //+------------------------------------------------------------------+
 int CloseAll()
@@ -671,12 +684,24 @@ int CloseAll()
    PosInfo buys[], sells[];
    Collect(buys, sells);
    int n = 0, fail = 0;
+   bool mktClosed = false;
    for(int i = 0; i < ArraySize(buys); i++)
       if(g_trade.PositionClose(buys[i].tk)) n++;
-      else { fail++; PrintFormat("平仓失败 #%I64u：%d %s", buys[i].tk, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()); }
+      else
+      {
+         fail++;
+         if(g_trade.ResultRetcode() == TRADE_RETCODE_MARKET_CLOSED) mktClosed = true;
+         PrintFormat("平仓失败 #%I64u：%d %s", buys[i].tk, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      }
    for(int i = 0; i < ArraySize(sells); i++)
       if(g_trade.PositionClose(sells[i].tk)) n++;
-      else { fail++; PrintFormat("平仓失败 #%I64u：%d %s", sells[i].tk, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()); }
+      else
+      {
+         fail++;
+         if(g_trade.ResultRetcode() == TRADE_RETCODE_MARKET_CLOSED) mktClosed = true;
+         PrintFormat("平仓失败 #%I64u：%d %s", sells[i].tk, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      }
+   if(mktClosed) MarketClosedNotice();
    if(fail > 0) PrintFormat("平仓失败 %d 单（%d %s）", fail, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
    return n;
 }
@@ -827,43 +852,12 @@ void ManageMoneySL()
 }
 
 //+------------------------------------------------------------------+
-//| 层数止损：某一方向达到层数上限就整组平仓（只平网格单，不碰保护单）        |
+//| 注：原版「启用层数止损」是死 input（反汇编实证）                      |
+//|   加仓闸门只有：最大层数 + 超限后继续加仓（asm 0x1fd48deaf1e）：      |
+//|   if(cnt < 最大层数) 继续加仓; else if(超限后继续加仓==0) return;     |
+//|   全盘无任何「到层数上限就整组平仓」的代码，也无该字符串。              |
+//|   本 EA 与原版一致：该 input 保留（参数表不能动），不做任何动作。        |
 //+------------------------------------------------------------------+
-void ManageLevelSL()
-{
-   if(!启用层数止损 || 最大层数 <= 0) return;
-   PosInfo buys[], sells[];
-   Collect(buys, sells);
-
-   if(g_cntBuy >= 最大层数)
-   {
-      int n = 0;
-      for(int i = 0; i < ArraySize(buys); i++)
-      {
-         if(buys[i].cmt == "保护多" || buys[i].cmt == "保护空") continue;
-         if(g_trade.PositionClose(buys[i].tk)) n++;
-      }
-      if(n > 0)
-      {
-         PrintFormat("★ 层数止损｜多 已到 %d 档上限，整组平仓 %d 单", g_cntBuy, n);
-         g_cntBuy = 0;
-      }
-   }
-   if(g_cntSell >= 最大层数)
-   {
-      int n = 0;
-      for(int i = 0; i < ArraySize(sells); i++)
-      {
-         if(sells[i].cmt == "保护多" || sells[i].cmt == "保护空") continue;
-         if(g_trade.PositionClose(sells[i].tk)) n++;
-      }
-      if(n > 0)
-      {
-         PrintFormat("★ 层数止损｜空 已到 %d 档上限，整组平仓 %d 单", g_cntSell, n);
-         g_cntSell = 0;
-      }
-   }
-}
 
 //+------------------------------------------------------------------+
 //| 网格主逻辑                                                          |
@@ -879,7 +873,6 @@ void ManageGrid()
    SyncCounters(buys, sells);
 
    ManageMoneySL();
-   ManageLevelSL();
    ManageGroupTP();
    ManagePair();
 
@@ -1121,7 +1114,8 @@ void PanelUpdate()
    Btn("bconfirm",234, 226, 98, 28, (color)3680291, (color)12100500);
 
    // ---- 动态文字 ----
-   string sSL = (启用金额止损 && 止损金额 > 0) ? DoubleToString(止损金额, 2) : "关";
+   // 原版：`层 %d/%d · 止损%s` 的 %s 实参恒为常量「关」（asm 0x1fd48de5ea6 → data 0x3d58）
+   string sSL = "关";
    string sAuth = g_auth ? StringFormat("%s · 余%d天", _Symbol, g_days)
                          : "授权无效 ｜ 只显示面板，不会下单";
 
@@ -1130,9 +1124,11 @@ void PanelUpdate()
    SetTxt("sym",   sAuth, (color)16706267);
    SetTxt("dot",   g_paused ? "●" : "●", g_paused ? (color)7434744 : (color)10081076);
    SetTxt("state", g_paused ? "已暂停" : "运行中", (color)15788258);
+   // 原版：分子 = max(多单数, 空单数)（asm 0x1fd48de5e30 maxsd），分母 = 最大层数（0xb728）
+   int 层数显示 = MathMax(g_cntBuy, g_cntSell);
    SetTxt("info",  启用配对
-                   ? StringFormat("层 %d/%d · 止损%s · 配对%d", g_cntBuy + g_cntSell, 最大层数 * 2, sSL, g_pairRounds)
-                   : StringFormat("层 %d/%d · 止损%s", g_cntBuy + g_cntSell, 最大层数 * 2, sSL), (color)12100500);
+                   ? StringFormat("层 %d/%d · 止损%s · 配对%d", 层数显示, 最大层数, sSL, g_pairRounds)
+                   : StringFormat("层 %d/%d · 止损%s", 层数显示, 最大层数, sSL), (color)12100500);
 
    SetTxt("th0", "方向", (color)12100500);
    SetTxt("th1", "手数", (color)12100500);
@@ -1164,7 +1160,9 @@ void PanelUpdate()
 
    double absPf = MathAbs(pfAll);
    SetTxt("barl", "浮亏占用", (color)12100500);
-   SetTxt("barr", StringFormat("%.2f / %s", absPf, sSL), (color)12100500);
+   // 原版：止损金额>0 → "%.2f / %.2f"；=0 → "%.2f / 未设"（asm 0x1fd48de78f6 ucomisd）
+   SetTxt("barr", 止损金额 > 0 ? StringFormat("%.2f / %.2f", absPf, 止损金额)
+                               : StringFormat("%.2f / 未设", absPf), (color)12100500);
    ObjectSetInteger(ChartID(), PFX + "barfg", OBJPROP_XSIZE,
                     (int)MathMax(2.0, MathMin(306.0, 306.0 * absPf / (止损金额 > 0 ? 止损金额 : 1.0))));
 
@@ -1174,7 +1172,8 @@ void PanelUpdate()
    SetTxt("f2", StringFormat("浮亏 %.2f", pfAll), pfAll >= 0 ? (color)10081076 : (color)7434744);
 
    SetTxt("ps1", "层数止损", (color)12100500);
-   SetTxt("ps2", 启用层数止损 ? "开启" : "关闭", 启用层数止损 ? (color)10081076 : (color)7434744);
+   // 原版字符串表只有「关闭」没有「开启」→ ps2 恒为「关闭」
+   SetTxt("ps2", "关闭", (color)7434744);
 
    // 配对区
    SetTxt("ptt", "同向配对", (color)16777215);
@@ -1242,20 +1241,19 @@ void PanelUpdate()
 
 //+------------------------------------------------------------------+
 //| 一键平仓（两步：上膛 → 确认）                                        |
+//|   原版流程（asm 0x1fd48dec321 起）：                                  |
+//|   bclose：已上膛 → “已取消平仓”；无持仓 → “当前没有持仓”；否则上膛     |
+//|   bconfirm：未上膛 → “请先点『一键平仓』上膛”；超时 → “确认已超时，请重新上膛”；|
+//|   否则 “已确认平仓” → 平仓前才查休市 / 算法交易                        |
 //+------------------------------------------------------------------+
 void ArmClose()
 {
+   if(g_armed) { g_armed = false; Print("已取消平仓"); PanelUpdate(); return; }
+
    PosInfo buys[], sells[];
    Collect(buys, sells);
    int n = ArraySize(buys) + ArraySize(sells);
    if(n == 0) { Print("当前没有持仓"); return; }
-
-   if(g_armed) { g_armed = false; Print("已取消平仓"); PanelUpdate(); return; }
-
-   if((int)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) == (int)SYMBOL_TRADE_MODE_DISABLED)
-   { Print("休市中，无法平仓"); return; }
-   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
-   { Print("★ 平仓被拒：算法交易(Algo Trading)总开关未开启"); return; }
 
    g_armed = true;
    g_armUntil = (long)TimeCurrent() + 上膛秒数;
@@ -1273,9 +1271,20 @@ void ConfirmClose()
       return;
    }
    g_armed = false;
+   Print("已确认平仓");
+
+   // 原版：休市 / 算法交易 两道闸在真正平仓前才查（asm 0x1fd48dec6a0）
+   if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL)
+   { Print("休市中，无法平仓"); PanelUpdate(); return; }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
+   {
+      Print("算法交易未开启，无法平仓");
+      Print("★ 平仓被拒：算法交易(Algo Trading)总开关未开启");
+      PanelUpdate(); return;
+   }
+
    int n = CloseAll();
    PrintFormat("手动一键平仓｜共 %d 单", n);
-   Print("已确认平仓");
    g_cntBuy = 0; g_cntSell = 0;
    PanelUpdate();
 }
@@ -1351,9 +1360,6 @@ int OnInit()
       g_levels, 手数倍数, 首单手数, 末档手数, 加单间距);
    if(!启用金额止损 || 止损金额 <= 0)
       Print("★ 提醒：止损金额 = 0（无硬止损），与原版一致，风险自担");
-   else
-      PrintFormat("★ 金额止损：%.2f", 止损金额);
-   PrintFormat("★ 层数止损：%s（上限 %d 档）", 启用层数止损 ? "开" : "关", 最大层数);
 
    // 重启后恢复计数器（按实际持仓）
    PosInfo buys[], sells[];

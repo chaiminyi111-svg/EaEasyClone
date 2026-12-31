@@ -1,9 +1,9 @@
 import sqlite3, os, time
 
-SRC = '/opt/eaeasy/data/eaeasy.db'
-DST_DIR = '/root/eaeasy_backup'
+SRC = '/opt/ailis/data/ailis.db'
+DST_DIR = '/root/ailis_backup'
 os.makedirs(DST_DIR, exist_ok=True)
-dst = time.strftime(DST_DIR + '/eaeasy-%Y-%m-%d.db')
+dst = time.strftime(DST_DIR + '/ailis-%Y-%m-%d.db')
 s = sqlite3.connect(SRC)
 d = sqlite3.connect(dst)
 s.backup(d)

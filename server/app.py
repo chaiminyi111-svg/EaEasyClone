@@ -169,6 +169,7 @@ def days_left(exp):
 # --------------------------------------------------------------------------
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 30
     server_version = "LicenseServer"
     sys_version = ""
 
@@ -893,12 +894,28 @@ def _prune_loop():
 
 class Srv(ThreadingHTTPServer):
     daemon_threads = True
+    ssl_ctx = None
 
     def handle_error(self, request, client_address):
         import sys
         if sys.exc_info()[0] in (ConnectionResetError, BrokenPipeError, TimeoutError):
             return
         super().handle_error(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        # TLS 握手放在工作线程里做，握手超时就丢，不能堵住主 accept 循环
+        if self.ssl_ctx is not None:
+            try:
+                request.settimeout(15)
+                request = self.ssl_ctx.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except Exception:
+                try:
+                    request.close()
+                except Exception:
+                    pass
+                return
+        super().process_request_thread(request, client_address)
 
 
 def main():
@@ -911,7 +928,7 @@ def main():
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cert, key)
-        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        srv.ssl_ctx = ctx
         scheme = "https"
     threading.Thread(target=_prune_loop, daemon=True).start()
     print("=" * 60)

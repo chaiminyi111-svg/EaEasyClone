@@ -920,7 +920,7 @@ void ManageGrid()
    else
    {
       double low = LowPrice(buys);
-      if(low > 0 && bid <= low - 加单间距)
+      if(low > 0 && ask <= low - 加单间距)
       {
          int next = g_cntBuy + 1;
          if(next <= 最大层数 || 超限后继续加仓) OpenTier(true, next);
@@ -933,7 +933,7 @@ void ManageGrid()
    else
    {
       double high = HighPrice(sells);
-      if(high > 0 && ask >= high + 加单间距)
+      if(high > 0 && bid >= high + 加单间距)
       {
          int next = g_cntSell + 1;
          if(next <= 最大层数 || 超限后继续加仓) OpenTier(false, next);
